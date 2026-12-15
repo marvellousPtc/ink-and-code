@@ -10,7 +10,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { common, createLowlight } from 'lowlight';
-import { useState, useEffect } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -20,38 +20,33 @@ interface TiptapRendererProps {
   content: string; // JSON string or Markdown
 }
 
+const subscribe = () => () => {};
 export default function TiptapRenderer({ content }: TiptapRendererProps) {
-  const [mounted, setMounted] = useState(false);
-  const [result, setResult] = useState<{ isJson: boolean; html: string }>({ isJson: false, html: '' });
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!content) {
-      setResult({ isJson: false, html: '' });
-      return;
-    }
-
+  const mounted = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+  const result = useMemo(() => {
+    if (!mounted || !content) return { isJson: false, html: '' };
     try {
       // 尝试解析为 JSON（Tiptap 格式）
       let json = JSON.parse(content);
-      
+
       // 处理双重编码的情况（字符串形式的 JSON）
       if (typeof json === 'string') {
         json = JSON.parse(json);
       }
-      
+
       // 验证是否是有效的 Tiptap 文档结构
       if (!json || typeof json !== 'object' || json.type !== 'doc') {
-        setResult({ isJson: false, html: '' });
-        return;
+        return { isJson: false, html: '' };
       }
-      
+
       const generatedHtml = generateHTML(json, [
         StarterKit.configure({
           codeBlock: false,
+          link: false,
         }),
         Link.configure({
           HTMLAttributes: {
@@ -87,13 +82,12 @@ export default function TiptapRenderer({ content }: TiptapRendererProps) {
           },
         }),
       ]);
-      setResult({ isJson: true, html: generatedHtml });
-    } catch (e) {
-      console.error('TiptapRenderer parse error:', e);
+      return { isJson: true, html: generatedHtml };
+    } catch {
       // 不是 JSON，返回原始内容用于 Markdown 渲染
-      setResult({ isJson: false, html: '' });
+      return { isJson: false, html: '' };
     }
-  }, [content]);
+  }, [content, mounted]);
 
   // 服务端渲染时显示加载占位符，避免 hydration 不匹配
   if (!mounted) {
@@ -109,19 +103,14 @@ export default function TiptapRenderer({ content }: TiptapRendererProps) {
   // 如果是 JSON 格式，使用 HTML 渲染
   if (result.isJson) {
     return (
-      <div
-        className="tiptap-content overflow-hidden"
-        dangerouslySetInnerHTML={{ __html: result.html }}
-      />
+      <div className="tiptap-content overflow-hidden" dangerouslySetInnerHTML={{ __html: result.html }} />
     );
   }
 
   // 如果是 Markdown 格式，使用 ReactMarkdown 渲染
   return (
     <div className="tiptap-content overflow-hidden">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-        {content}
-      </ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
     </div>
   );
 }

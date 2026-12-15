@@ -1,29 +1,32 @@
-import type { Metadata } from "next";
-import "./globals.css";
-import Header from "./components/Header";
-import Footer from "./components/Footer";
-import { ThemeProvider } from "./components/ThemeProvider";
-import { SWRProvider } from "./components/SWRProvider";
-import { ConfirmProvider } from "./components/ConfirmDialog";
-import AuthProvider from "./components/AuthProvider";
-import ChatAssistant from "./components/ChatAssistant";
-import { AI_CHAT_ENABLED } from "@/lib/features";
+import type { Metadata } from 'next';
+import './globals.css';
+import { auth } from '@/lib/auth';
+import Header from './components/Header';
+import { merchantInfo } from '@/lib/merchant';
+import Footer from './components/Footer';
+import { ThemeProvider } from './components/ThemeProvider';
+import { SWRProvider } from './components/SWRProvider';
+import { ConfirmProvider } from './components/ConfirmDialog';
+import AuthProvider from './components/AuthProvider';
+import ChatAssistant from './components/ChatAssistant';
+import { AI_CHAT_ENABLED } from '@/lib/features';
 
 export const metadata: Metadata = {
-  title: "Ink & Code | 用代码书写思想",
-  description: "一个关于编程、技术和创意的个人博客",
+  title: 'Ink&Code · 博客写作与私人书架',
+  description: '在私人书架阅读自己的书，把划线和笔记写进博客草稿。博客可以成书，放回书架阅读，或导出 EPUB、PDF。',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const { name, filing, license } = merchantInfo();
   // 内联脚本，在 React 水合之前立即设置主题和自定义颜色，避免闪烁
   const themeScript = `
     (function() {
       try {
-        var theme = localStorage.getItem('theme');
+        var theme = localStorage.getItem('theme') || 'light';
         var resolved = theme;
         if (theme === 'light' || theme === 'dark') {
           document.documentElement.setAttribute('data-theme', theme);
@@ -62,24 +65,24 @@ export default function RootLayout({
           }
         }
       } catch (e) {
-        document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.setAttribute('data-theme', 'light');
       }
     })();
   `;
 
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
+    <html lang="zh-CN" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="antialiased flex flex-col min-h-screen">
-        <AuthProvider>
+        <AuthProvider session={await auth()}>
           <SWRProvider>
             <ThemeProvider>
               <ConfirmProvider>
                 <Header />
                 <main className="grow">{children}</main>
-                <Footer />
+                <Footer name={name} filing={filing} license={license} />
                 {AI_CHAT_ENABLED && <ChatAssistant />}
               </ConfirmProvider>
             </ThemeProvider>

@@ -55,6 +55,10 @@ model User {
   bookmarks         Bookmark[]
   highlights        Highlight[]
   readingSettings   ReadingSettings?
+  referenceTracks   ReferenceTrack[]
+  supportTickets    SupportTicket[]
+  trialOrders TrialOrder[]
+  journalEntries JournalEntry[]
 
   // AI 使用记录
   aiUsage           AiUsage[]
@@ -241,6 +245,7 @@ model ApiToken {
 
 // 书籍
 model Book {
+  isPrivate     Boolean   @default(false) @map("is_private")
   id            String    @id @default(cuid())
   title         String
   author        String?
@@ -263,10 +268,12 @@ model Book {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
+  privatePdf    PrivatePdf?
   progress      ReadingProgress[]
   bookmarks     Bookmark[]
   highlights    Highlight[]
   chapters      BookChapter[]
+  journalEntries JournalEntry[]
 
   @@index([userId])
   @@map("books")
@@ -345,11 +352,28 @@ model Highlight {
   location  String                     // 格式特定定位信息
   color     String   @default("yellow") // yellow, green, blue, pink, purple
   note      String?  @db.Text         // 注释
+  reflections ReadingReflection[]
+  answers JournalEntry[]
   
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([userId, bookId])
   @@map("highlights")
+}
+
+// 每次主动保存的判断独立保留，归属和可见范围由对应划线决定。
+model ReadingReflection {
+  id          String    @id @default(cuid())
+  highlightId String    @map("highlight_id")
+  highlight   Highlight @relation(fields: [highlightId], references: [id], onDelete: Cascade)
+  requestId   String    @map("request_id")
+  stance      String
+  reason      String    @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@unique([highlightId, requestId])
+  @@index([highlightId, createdAt])
+  @@map("reading_reflections")
 }
 
 // 阅读偏好设置
@@ -384,4 +408,156 @@ model AiUsage {
 
   @@index([userId, date])
   @@map("ai_usage")
+}
+
+
+// Private source versions; deliberately separate from publicly readable books.
+model ReferenceTrack {
+  id        String @id @default(cuid())
+  userId    String @map("user_id")
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId    String @map("book_id")
+  title     String
+  version   Int @default(1)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  revisions ReferenceRevision[]
+  anchors   ReferenceAnchor[]
+  @@unique([userId, bookId])
+  @@map("reference_tracks")
+}
+
+model ReferenceRevision {
+  id        String @id @default(cuid())
+  trackId   String @map("track_id")
+  track     ReferenceTrack @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  number    Int
+  label     String
+  fileName  String @map("file_name")
+  format    String
+  text      String @db.Text
+  digest    String
+  requestId String @map("request_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  impacts   ReferenceImpact[]
+  @@unique([trackId, number])
+  @@unique([trackId, requestId])
+  @@map("reference_revisions")
+}
+
+model ReferenceAnchor {
+  id             String @id @default(cuid())
+  trackId        String @map("track_id")
+  track          ReferenceTrack @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  highlightId    String @map("highlight_id")
+  originalQuote  String @db.Text @map("original_quote")
+  originalNote   String? @db.Text @map("original_note")
+  quote          String @db.Text
+  baselineNumber Int @default(1) @map("baseline_number")
+  createdAt      DateTime @default(now()) @map("created_at")
+  impacts        ReferenceImpact[]
+  @@unique([trackId, highlightId])
+  @@map("reference_anchors")
+}
+
+model ReferenceImpact {
+  id            String @id @default(cuid())
+  revisionId    String @map("revision_id")
+  revision      ReferenceRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  anchorId      String @map("anchor_id")
+  anchor        ReferenceAnchor @relation(fields: [anchorId], references: [id], onDelete: Cascade)
+  fromNumber    Int @map("from_number")
+  analysis      Json
+  noteSnapshot  String? @db.Text @map("note_snapshot")
+  postSnapshots Json @map("post_snapshots")
+  decision      String @default("pending")
+  reviewVersion Int @default(0) @map("review_version")
+  reviews       ReferenceReview[]
+  @@unique([revisionId, anchorId])
+  @@map("reference_impacts")
+}
+
+model ReferenceReview {
+  id        String @id @default(cuid())
+  impactId  String @map("impact_id")
+  impact    ReferenceImpact @relation(fields: [impactId], references: [id], onDelete: Cascade)
+  decision  String
+  comment   String @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([impactId, createdAt])
+  @@map("reference_reviews")
+}
+
+// Anonymous paired reading. All identifiers are digests. On completion the
+// first answer is cleared and wishes holds only the intersection.
+model TogetherReading {
+  id           String    @id
+  hostHash     String    @map("host_hash")
+  guestHash    String?   @map("guest_hash")
+  firstAnswer  Boolean?  @map("first_answer")
+  wishes       Int
+  ending       String?
+  expiresAt    DateTime  @map("expires_at")
+  @@index([expiresAt])
+  @@map("together_readings")
+}
+
+model SupportTicket {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   String
+  message    String    @db.Text
+  reply      String?   @db.Text
+  createdAt  DateTime  @default(now()) @map("created_at")
+  repliedAt  DateTime? @map("replied_at")
+
+  @@index([userId, createdAt])
+  @@map("support_tickets")
+}
+
+// A reading day is keyed by volume and local calendar date. Replies attach
+// either to a standalone entry or to the existing highlight, never a copy.
+model JournalEntry {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        String
+  body        String   @db.Text
+  quote       String?  @db.Text
+  source      String?
+  url         String?
+  parentId    String?  @map("parent_id")
+  parent      JournalEntry? @relation("Answers", fields:[parentId], references:[id], onDelete:Cascade)
+  replies     JournalEntry[] @relation("Answers")
+  highlightId String?  @map("highlight_id")
+  highlight   Highlight? @relation(fields:[highlightId], references:[id], onDelete:Cascade)
+  bookId      String? @map("book_id")
+  book        Book? @relation(fields:[bookId], references:[id], onDelete:Cascade)
+  requestId   String @map("request_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  @@unique([userId,requestId])
+  @@index([userId,createdAt])
+  @@map("journal_entries")
+}
+
+// PDF bytes are excluded from Book queries and never receive an object-storage URL.
+model PrivatePdf {
+  bookId String @id @map("book_id")
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  content Bytes
+  @@map("private_pdfs")
+}
+
+// No payment or entitlement. Only user-initiated, zero-charge trial confirmations.
+model TrialOrder {
+  id String @id @default(cuid())
+  userId String @map("user_id")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan String
+  days Int
+  listFen Int @map("list_fen")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@unique([userId, plan])
+  @@map("trial_orders")
 }

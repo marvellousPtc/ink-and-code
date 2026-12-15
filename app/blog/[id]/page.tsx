@@ -1,134 +1,64 @@
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { getPostByIdAsync, getPostBySlugAsync, getAllPostsAsync } from '@/lib/posts';
+import { ArrowLeft } from 'lucide-react';
+import { prisma } from '@/lib/prisma';
+import { getPostBySlugFromFiles } from '@/lib/posts';
+import { publicPostFilter } from '@/lib/public-posts';
 import TiptapRenderer from '@/app/components/TiptapRenderer';
+import TableOfContents from '@/app/components/TableOfContents';
 import Giscus from '@/app/components/Giscus';
+import s from '../blog.module.css';
 
-// 通过 id 或 slug 获取文章
-async function getPost(idOrSlug: string) {
-  // 先尝试通过 id 获取
-  let post = await getPostByIdAsync(idOrSlug);
-  // 如果找不到，再尝试通过 slug 获取
-  if (!post) {
-    post = await getPostBySlugAsync(idOrSlug);
-  }
-  return post;
+type Props = { params: Promise<{ id: string }> };
+const getPost = cache(async (id: string) => {
+  const options = { include: { user: { select: { name: true, username: true } } } };
+  const post =
+    (await prisma.post.findFirst({ ...options, where: { id, ...publicPostFilter } })) ??
+    (await prisma.post.findFirst({ ...options, where: { slug: id, ...publicPostFilter } }));
+  if (post) return post;
+  const file = getPostBySlugFromFiles(id);
+  if (!file) notFound();
+  return { ...file, createdAt: new Date(file.date), user: { name: 'Ink&Code', username: null } };
+});
+export async function generateMetadata({ params }: Props) {
+  const post = await getPost((await params).id);
+  return { title: post.title + ' · Ink&Code', description: post.excerpt || post.title };
 }
-
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
-
-export async function generateStaticParams() {
-  const posts = await getAllPostsAsync();
-  return posts.map((post) => ({ id: post.id }));
-}
-
-export async function generateMetadata({ params }: PageProps) {
-  const { id } = await params;
-  const post = await getPost(id);
-  
-  if (!post) {
-    return { title: '文章未找到 | Ink & Code' };
-  }
-
-  return {
-    title: `${post.title} | Ink & Code`,
-    description: post.excerpt,
-  };
-}
-
-export default async function PostPage({ params }: PageProps) {
-  const { id } = await params;
-  const post = await getPost(id);
-
-  if (!post) {
-    notFound();
-  }
-
-  const formattedDate = new Date(post.date).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
+export default async function PostPage({ params }: Props) {
+  const post = await getPost((await params).id);
   return (
-    <div className="min-h-screen pt-24 sm:pt-32 md:pt-40 pb-16 sm:pb-24 md:pb-32 px-4 sm:px-6 overflow-x-hidden">
-      <div className="bg-glow" />
-      <article className="max-w-7xl mx-auto overflow-hidden">
-        {/* 移动端返回按钮 */}
-        <div className="lg:hidden mb-6">
-          <Link 
-            href="/blog"
-            className="text-xs tracking-[0.2em] uppercase text-muted hover:text-primary transition-colors inline-flex items-center gap-2 group font-bold"
-          >
-            <span className="group-hover:-translate-x-1 transition-transform">←</span>
-            返回列表
-          </Link>
-        </div>
-
-        <div className="grid lg:grid-cols-[1fr_minmax(auto,75ch)_1fr] gap-8 lg:gap-12">
-          {/* Left: Navigation - 仅桌面端显示 */}
-          <aside className="hidden lg:block">
-            <div className="sticky top-32">
-              <Link 
-                href="/blog"
-                className="text-xs tracking-[0.2em] uppercase text-muted hover:text-primary transition-colors inline-flex items-center gap-2 group font-bold"
-              >
-                <span className="group-hover:-translate-x-1 transition-transform">←</span>
-                BACK
-              </Link>
-            </div>
-          </aside>
-
-          {/* Center: Content */}
-          <div className="min-w-0 overflow-hidden">
-            <header className="mb-8 sm:mb-12 md:mb-16">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-4 mb-6 sm:mb-8 text-[10px] sm:text-xs tracking-[0.15em] sm:tracking-[0.2em] uppercase font-bold text-muted">
-                <time>{formattedDate}</time>
-                <span className="w-1 h-1 rounded-full bg-card-border" />
-                <div className="flex flex-wrap gap-2 sm:gap-4">
-                  {post.tags.map((tag) => (
-                    <span key={tag} className="text-primary">#{tag}</span>
-                  ))}
-                </div>
-              </div>
-              
-              <h1 className="serif text-xl sm:text-2xl md:text-3xl lg:text-4xl font-bold text-foreground leading-tight mb-4 sm:mb-6 md:mb-8 break-words">
-                {post.title}
-              </h1>
-
-              {post.excerpt && (
-                <p className="text-sm sm:text-base md:text-lg text-muted leading-relaxed serif italic border-l-2 border-primary/20 pl-4 sm:pl-6 py-2 break-words">
-                  {post.excerpt}
-                </p>
-              )}
-            </header>
-
-            <TiptapRenderer content={post.content} />
-
-            {/* 评论区 */}
-            <Giscus />
-
-            <footer className="mt-16 sm:mt-24 md:mt-32 pt-8 sm:pt-12 md:pt-16 border-t border-card-border">
-              <div className="flex flex-col md:flex-row justify-between items-center gap-6 sm:gap-8 md:gap-12">
-                <div className="text-base sm:text-lg text-muted serif italic text-center md:text-left">
-                  感谢你的阅读。
-                </div>
-                <Link 
-                  href="/blog"
-                  className="text-[10px] sm:text-xs tracking-[0.15em] sm:tracking-[0.2em] uppercase border border-card-border px-6 sm:px-10 py-3 sm:py-4 rounded-full hover:bg-card hover:border-primary/30 transition-all duration-300 font-bold"
-                >
-                  返回文章列表
-                </Link>
-              </div>
-            </footer>
+    <div className={s.post}>
+      <Link href="/blog" className={s.back}>
+        <ArrowLeft size={16} />
+        公开文章
+      </Link>
+      <article className="min-w-0">
+        <header>
+          <div className={s.byline}>
+            {post.user.username ? (
+              <Link href={'/u/' + post.user.username}>{post.user.name || post.user.username}</Link>
+            ) : (
+              post.user.name
+            )}
+            <time>{post.createdAt.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</time>
+            {post.tags.map((tag, i) => (
+              <span key={i}>#{tag}</span>
+            ))}
           </div>
-
-          {/* Right: Empty for balance */}
-          <aside className="hidden lg:block" />
-        </div>
+          <h1>{post.title}</h1>
+          {post.excerpt && <p>{post.excerpt}</p>}
+        </header>
+        <TiptapRenderer content={post.content} />
+        <Giscus />
+        <Link className="lineButton mt-12" href="/blog">
+          <ArrowLeft size={15} />
+          返回文章
+        </Link>
       </article>
+      <aside>
+        <TableOfContents content={post.content} />
+      </aside>
     </div>
   );
 }

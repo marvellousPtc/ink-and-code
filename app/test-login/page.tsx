@@ -1,11 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { KeyRound, Loader2 } from 'lucide-react';
 
 export default function TestLoginPage() {
-  const router = useRouter();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,8 +29,7 @@ export default function TestLoginPage() {
 
       if (data.code === 200) {
         // 登录成功，刷新页面以更新 session
-        router.push('/');
-        router.refresh();
+        window.location.assign('/library');
       } else {
         setError(data.message || '登录失败');
       }

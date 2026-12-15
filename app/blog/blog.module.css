@@ -1,0 +1,170 @@
+.feed {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 65px;
+  align-items: start;
+}
+.feed aside {
+  position: sticky;
+  top: 95px;
+}
+.feed aside > div {
+  display: grid;
+  gap: 5px;
+  margin-top: 21px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.feed aside button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--muted);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.feed aside button:hover {
+  background: var(--secondary);
+}
+.feed aside button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--foreground);
+  font-weight: 550;
+}
+.feed article {
+  padding: 28px 0;
+  border-top: 1px solid var(--card-border);
+  overflow-wrap: anywhere;
+}
+.feed article:first-child {
+  border: 0;
+  padding-top: 4px;
+}
+.feed article > div {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+}
+.feed h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  font-size: clamp(22px, 2.1vw, 30px);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  margin: 14px 0 10px;
+}
+.feed h2 svg {
+  flex: none;
+  transition: transform 0.2s;
+}
+.feed article > a:hover svg {
+  transform: translate(3px, -3px);
+  color: #c68815;
+}
+.feed article p {
+  color: var(--muted);
+  line-height: 1.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.feed article button:hover,
+.feed article div a:hover {
+  color: var(--foreground);
+}
+.post {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 740px) 1fr;
+  gap: 34px;
+  margin: 0 auto;
+  width: min(92%, 1340px);
+  padding: 120px 0 90px;
+  align-items: start;
+}
+.post aside,
+.back {
+  position: sticky;
+  top: 104px;
+  min-width: 0;
+}
+.back,
+.byline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+.post aside {
+  max-height: 74vh;
+  overflow: auto;
+}
+.post h1 {
+  font-size: clamp(30px, 3.3vw, 46px);
+  letter-spacing: -0.05em;
+  line-height: 1.35;
+  font-weight: 700;
+  margin: 20px 0;
+}
+.post article {
+  overflow-wrap: anywhere;
+}
+.post header {
+  padding-bottom: 28px;
+  margin-bottom: 32px;
+  border-bottom: 1px solid var(--card-border);
+}
+.post header p {
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.85;
+  border-left: 3px solid var(--marker);
+  padding-left: 18px;
+}
+@media (max-width: 1100px) {
+  .post {
+    display: block;
+    max-width: 740px;
+    width: 89%;
+    padding-top: 100px;
+  }
+  .post aside {
+    display: none;
+  }
+  .back {
+    position: static;
+    margin-bottom: 24px;
+  }
+  .feed {
+    gap: 32px;
+  }
+}
+@media (max-width: 760px) {
+  .feed {
+    display: block;
+  }
+  .feed aside {
+    position: static;
+  }
+  .feed aside > div {
+    display: flex;
+    overflow: auto;
+    margin: 14px 0 27px;
+  }
+  .feed aside button {
+    white-space: nowrap;
+    padding: 9px 12px;
+  }
+  .feed article {
+    padding: 22px 0;
+  }
+}

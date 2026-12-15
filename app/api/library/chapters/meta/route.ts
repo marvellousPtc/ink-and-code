@@ -1,11 +1,12 @@
+import { visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
-import { success, ApiError } from '@/lib/api-response';
+import { getCurrentUserId, success, ApiError } from '@/lib/api-response';
 
 /**
  * GET /api/library/chapters/meta?bookId=xxx
  * 
  * 轻量级接口：返回所有章节的元数据（不含 HTML），用于前端估算总页数。
- * 公开接口，不需要登录（与 book detail 一致）。
+ * 与资料详情使用相同的可见范围。
  */
 export async function GET(request: Request) {
   try {
@@ -17,8 +18,9 @@ export async function GET(request: Request) {
     }
 
     // 查询书籍基本信息
+    const userId = await getCurrentUserId();
     const book = await prisma.book.findUnique({
-      where: { id: bookId },
+      where: { id: bookId, isPrivate: false, AND: visibleBooks(userId) },
       select: {
         id: true,
         totalChapters: true,

@@ -1,3 +1,4 @@
+import { visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, success, ApiError } from '@/lib/api-response';
 
@@ -18,15 +19,20 @@ export async function GET(request: Request) {
     // 获取所有书籍的高亮笔记（笔记管理页面用）
     if (all === '1') {
       const highlights = await prisma.highlight.findMany({
-        where: { userId: userId! },
+        where: { userId: userId!, book: visibleBooks(userId) },
         include: {
           book: {
-            select: { id: true, title: true, author: true, cover: true, format: true },
+            select: { id: true, title: true, author: true, format: true },
           },
         },
         orderBy: { createdAt: 'desc' },
       });
-      return success(highlights);
+      const anchors = await prisma.referenceAnchor.findMany({
+        where: { track: { userId: userId! }, baselineNumber: { gt: 1 } },
+        select: { highlightId:true, quote:true, baselineNumber:true },
+      });
+      const adopted=new Map(anchors.map(a=>[a.highlightId,{text:a.quote,number:a.baselineNumber}]));
+      return success(highlights.map(h=>({...h,adopted:adopted.get(h.id)})));
     }
 
     if (!bookId) {
@@ -34,7 +40,7 @@ export async function GET(request: Request) {
     }
 
     const highlights = await prisma.highlight.findMany({
-      where: { bookId, userId: userId! },
+      where: { bookId, userId: userId!, book: visibleBooks(userId) },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -60,6 +66,7 @@ export async function POST(request: Request) {
     if (authError) return authError;
 
     const data = await request.json();
+    if (data.owner !== undefined && data.owner !== userId) return ApiError.badRequest("登录信息已变化，请刷新页面");
 
     if (data.action === 'delete') {
       if (!data.id) return ApiError.badRequest('缺少 ID');
@@ -94,7 +101,7 @@ export async function POST(request: Request) {
     }
 
     const book = await prisma.book.findUnique({
-      where: { id: data.bookId },
+      where: { id: data.bookId, AND: visibleBooks(userId) },
       select: { id: true },
     });
     if (!book) return ApiError.notFound('书籍不存在');

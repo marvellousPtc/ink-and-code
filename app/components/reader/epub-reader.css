@@ -1442,3 +1442,11 @@
 .hl-ai-btn-primary:active:not(:disabled) {
   transform: translateY(0);
 }
+
+/* Keep warm paper optional. Day and night use the workspace palette. */
+.book-container:not(.book-theme-sepia) :is(.page-stack-left,.page-stack-right,.book-spine::after){display:none}
+.book-container:not(.book-theme-sepia) .book-spine{background:#81879422;width:1px}
+.book-container:not(.book-theme-sepia) .book-shadow{box-shadow:0 6px 32px #0e182008;border:1px solid #85889524}
+.book-container:not(.book-theme-sepia) .book-page{background:#fff;color:#17181b}
+.book-container.book-theme-dark .book-page{background:#18191a;color:#e5e6ea}
+.reader-slider::-webkit-slider-thumb{background:#efbf4f}

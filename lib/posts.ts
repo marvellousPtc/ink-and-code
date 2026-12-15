@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
+import {publicPostFilter} from './public-posts';
 
 const postsDirectory = path.join(process.cwd(), 'content/posts');
 
@@ -61,7 +62,8 @@ function getAllPostsFromFiles(): PostMeta[] {
 }
 
 // 从文件系统获取单篇文章
-function getPostBySlugFromFiles(slug: string): Post | null {
+export function getPostBySlugFromFiles(slug: string): Post | null {
+  if (!slug || slug.includes('/') || slug.includes('\\') || slug.startsWith('.')) return null;
   ensureDirectoryExists();
   
   try {
@@ -107,7 +109,7 @@ async function getAllPostsFromDB(): Promise<PostMeta[]> {
   const { prisma } = await import('./prisma');
   
   const posts = await prisma.post.findMany({
-    where: { published: true },
+    where: publicPostFilter,
     select: {
       id: true,
       slug: true,
@@ -136,7 +138,7 @@ async function getPostBySlugFromDB(slug: string): Promise<Post | null> {
   
   // 由于 slug 现在是 userId + slug 组合唯一，这里用 findFirst
   const post = await prisma.post.findFirst({
-    where: { slug, published: true },
+    where: { slug, ...publicPostFilter },
   });
 
   if (!post) return null;
@@ -157,7 +159,7 @@ async function getPostByIdFromDB(id: string): Promise<Post | null> {
   const { prisma } = await import('./prisma');
   
   const post = await prisma.post.findUnique({
-    where: { id },
+    where: { id, ...publicPostFilter },
   });
 
   if (!post) return null;
@@ -178,7 +180,7 @@ async function getAllPostSlugsFromDB(): Promise<string[]> {
   const { prisma } = await import('./prisma');
   
   const posts = await prisma.post.findMany({
-    where: { published: true },
+    where: publicPostFilter,
     select: { slug: true },
   });
 

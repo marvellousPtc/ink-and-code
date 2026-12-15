@@ -15,25 +15,25 @@ interface SiteInfoSectionProps {
 
 export function SiteInfoSection({ info, onUpdate }: SiteInfoSectionProps) {
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-card-border/50 bg-card/50 flex items-center gap-2">
-            <Globe className="w-4 h-4 text-purple-500" />
-            <h2 className="text-sm font-semibold text-foreground">站点信息</h2>
+    <div className="inkPanel overflow-hidden">
+        <div className="px-6 py-5 border-b border-card-border bg-card flex items-center gap-2">
+            <Globe className="w-4 h-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">个人主页</h2>
         </div>
         
         <div className="p-4 space-y-4">
             <AutoSaveField
-                label="站点名称"
+                label="主页名称"
                 value={info.siteName}
                 onSave={async (val) => await onUpdate({ siteName: val })}
-                placeholder="我的博客"
+                placeholder="我的创作空间"
             />
             
             <AutoSaveField
-                label="站点标语"
+                label="主页介绍"
                 value={info.siteTagline}
                 onSave={async (val) => await onUpdate({ siteTagline: val })}
-                placeholder="记录生活，分享技术"
+                placeholder="介绍你的创作与关注领域"
             />
         </div>
     </div>

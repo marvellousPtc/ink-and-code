@@ -52,14 +52,14 @@ export default function ChatAssistant() {
 
   useEffect(() => {
     if (isOpen) {
-      fetchUsage();
+      void Promise.resolve().then(fetchUsage);
     }
   }, [isOpen, fetchUsage]);
 
   // Refresh usage after each completed response
   useEffect(() => {
     if (status === 'ready' && messages.length > 0) {
-      fetchUsage();
+      void Promise.resolve().then(fetchUsage);
     }
   }, [status, messages.length, fetchUsage]);
 

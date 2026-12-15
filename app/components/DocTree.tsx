@@ -1,5 +1,5 @@
 /*
- * :file description: 
+ * :file description:
  * :name: /ink-and-code/app/components/DocTree.tsx
  * :author: PTC
  * :copyright: (c) 2026, Tungee
@@ -16,7 +16,6 @@ import {
   useCreateCategory,
   useUpdateCategory,
   useDeleteCategory,
-  useCreateArticle,
   useReorderArticles,
   buildCategoryTree,
   type CategoryTreeNode,
@@ -31,15 +30,16 @@ import {
   FolderPlus,
   FilePlus,
   Search,
-  Layout,
+  Pencil,
+  X,
+  Files,
+  Loader2,
   GripVertical,
+  BookPlus,
 } from 'lucide-react';
 import { useConfirm } from '@/app/components/ConfirmDialog';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import DocumentActions from './DocumentActions';
+import s from './documents.module.css';
 
 // Context for tree state
 interface TreeContextValue {
@@ -58,6 +58,9 @@ interface TreeContextValue {
   onToggleExpand: (id: string) => void;
   onDeleteCategory: (id: string) => void;
   onDeleteArticle: (id: string) => void;
+  onMakeBook: (kind: 'folder' | 'post', id: string) => void;
+  creating: boolean;
+  searching: boolean;
   onAddCategory: (parentId: string | null) => void;
   onAddArticle: (categoryId: string | null) => void;
   onDragStart: (article: ArticleListItem) => void;
@@ -81,8 +84,7 @@ function ArticleNode({ article, depth, index, categoryId }: ArticleNodeProps) {
   const ctx = useContext(TreeContext)!;
   const isSelected = ctx.selectedId === article.id && ctx.selectedType === 'article';
   const isDragging = ctx.draggedArticle?.id === article.id;
-  const isAnyDragging = ctx.draggedArticle !== null;
-  const paddingLeft = 16 + depth * 16;
+  const paddingLeft = 8 + Math.min(depth, 4) * 15;
 
   // 检查是否是插入位置
   const isInsertBefore =
@@ -95,7 +97,7 @@ function ArticleNode({ article, depth, index, categoryId }: ArticleNodeProps) {
     // 设置拖拽数据
     e.dataTransfer.setData('text/plain', article.id);
     e.dataTransfer.effectAllowed = 'move';
-    
+
     // 立即设置拖拽状态
     ctx.onDragStart(article);
   };
@@ -108,12 +110,12 @@ function ArticleNode({ article, depth, index, categoryId }: ArticleNodeProps) {
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
-    
+
     // 计算鼠标在元素的上半部分还是下半部分
     const rect = e.currentTarget.getBoundingClientRect();
     const midY = rect.top + rect.height / 2;
     const insertIndex = e.clientY < midY ? index : index + 1;
-    
+
     ctx.onDragOverArticle(categoryId, insertIndex);
   };
 
@@ -124,49 +126,41 @@ function ArticleNode({ article, depth, index, categoryId }: ArticleNodeProps) {
   };
 
   return (
-    <>
-      {isInsertBefore && (
-        <div className="h-0.5 mx-3 my-0.5 bg-primary rounded-full animate-pulse" />
-      )}
-      <div
-        draggable
+    <div
+      className={s.row}
+      data-active={isSelected}
+      data-dragging={isDragging}
+      data-insert={!!isInsertBefore}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      style={{ paddingLeft }}
+    >
+      <button
+        type="button"
+        className={s.entry}
+        draggable={!ctx.searching}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-        style={{ paddingLeft }}
-        className={`group flex items-center gap-2.5 py-1.5 pr-2.5 mx-1 rounded-lg transition-all duration-200 cursor-grab ${
-          isDragging ? 'opacity-30 scale-95 cursor-grabbing' : ''
-        } ${
-          isAnyDragging ? 'cursor-grabbing' : ''
-        } ${
-          isSelected
-            ? 'bg-primary/10 text-primary font-medium shadow-[inset_0_0_0_1px_rgba(var(--primary),0.1)]'
-            : 'hover:bg-card-border/40 text-muted/80 hover:text-foreground'
-        }`}
         onClick={() => ctx.onSelect(article.id, 'article')}
+        title={article.title}
+        aria-current={isSelected ? 'page' : undefined}
       >
-        <div className="p-0.5 -m-0.5 rounded hover:bg-card-border/50 transition-colors">
-          <GripVertical className="w-3 h-3 opacity-30 group-hover:opacity-60 shrink-0" />
-        </div>
-        <FileText className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'scale-110' : 'opacity-40 group-hover:opacity-70'}`} />
-        <span className="flex-1 text-[13px] truncate tracking-tight">{article.title || '无标题'}</span>
-        {!article.published && (
-          <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-yellow-500/10 text-yellow-500 border border-yellow-500/20 font-bold uppercase tracking-wider">
-            草稿
-          </span>
-        )}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            ctx.onDeleteArticle(article.id);
-          }}
-          className="p-1 opacity-0 group-hover:opacity-100 hover:bg-red-500/10 hover:text-red-400 rounded-md transition-all cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
+        <GripVertical size={14} className={s.grip} />
+        <FileText size={16} />
+        <span>{article.title || '无标题'}</span>
+        {!article.published && <small>草稿</small>}
+      </button>
+      <DocumentActions label={article.title + ' 的更多操作'}>
+        <button onClick={() => ctx.onMakeBook('post', article.id)}>
+          <BookPlus size={15} />
+          预览成书
         </button>
-      </div>
-    </>
+        <button data-danger="" onClick={() => ctx.onDeleteArticle(article.id)}>
+          <Trash2 size={15} />
+          删除文档
+        </button>
+      </DocumentActions>
+    </div>
   );
 }
 
@@ -203,15 +197,8 @@ function ArticleListTail({ categoryId, articlesLength, depth }: ArticleListTailP
   if (!ctx.draggedArticle) return null;
 
   return (
-    <div
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-      style={{ paddingLeft }}
-      className="h-4 mx-1 -mt-1"
-    >
-      {isInsertHere && (
-        <div className="h-0.5 mx-2 bg-primary rounded-full animate-pulse" />
-      )}
+    <div onDragOver={handleDragOver} onDrop={handleDrop} style={{ paddingLeft }} className="h-4 mx-1 -mt-1">
+      {isInsertHere && <div className="h-0.5 mx-2 bg-primary rounded-full animate-pulse" />}
     </div>
   );
 }
@@ -227,12 +214,10 @@ function CategoryNode({ node }: CategoryNodeProps) {
   const isEditing = ctx.editingId === node.id;
   const isSelected = ctx.selectedId === node.id && ctx.selectedType === 'category';
   const isExpanded = ctx.expandedIds.has(node.id);
-  const isDropTarget =
-    ctx.dropTargetInfo?.categoryId === node.id &&
-    ctx.dropTargetInfo?.insertIndex === -1;
+  const isDropTarget = ctx.dropTargetInfo?.categoryId === node.id && ctx.dropTargetInfo?.insertIndex === -1;
   const articles = ctx.articlesByCategory[node.id] || [];
   const hasChildren = node.children.length > 0 || articles.length > 0;
-  const paddingLeft = 12 + node.depth * 16;
+  const paddingLeft = 8 + Math.min(node.depth, 4) * 15;
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -242,8 +227,12 @@ function CategoryNode({ node }: CategoryNodeProps) {
   }, [isEditing]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter') ctx.onEndEdit(true);
-    else if (e.key === 'Escape') ctx.onEndEdit(false);
+    else if (e.key === 'Escape') {
+      e.stopPropagation();
+      ctx.onEndEdit(false);
+    }
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -253,10 +242,6 @@ function CategoryNode({ node }: CategoryNodeProps) {
     ctx.onDragOverCategory(node.id);
   };
 
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.stopPropagation();
-  };
-
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -264,131 +249,85 @@ function CategoryNode({ node }: CategoryNodeProps) {
   };
 
   return (
-    <div className="space-y-0.5">
+    <div>
       <div
         onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`group flex items-center gap-2 py-2 pr-2.5 mx-1 rounded-xl cursor-pointer transition-all duration-200 ${
-          isDropTarget ? 'bg-primary/20 ring-2 ring-primary/50 scale-[1.02]' : ''
-        } ${isSelected
-            ? 'bg-primary/5 text-primary font-semibold'
-            : 'hover:bg-card-border/30 text-muted/90 hover:text-foreground'
-          }`}
+        className={s.row}
+        data-active={isSelected}
+        data-target={isDropTarget}
         style={{ paddingLeft }}
-        onClick={() => {
-          ctx.onToggleExpand(node.id);
-          ctx.onSelect(node.id, 'category');
-        }}
       >
-        {/* 展开/折叠控制 */}
-        <div className="w-4 h-4 flex items-center justify-center shrink-0">
-          {hasChildren && (
-            <div className={`transition-transform duration-300 ${isExpanded ? 'rotate-90' : ''}`}>
-              <ChevronRight className="w-3 h-3 opacity-40 group-hover:opacity-100" />
-            </div>
-          )}
-        </div>
-
-        {/* 文件夹图标 */}
-        <div className={`transition-all duration-300 ${isExpanded ? 'scale-110' : 'opacity-60 group-hover:opacity-100'}`}>
-          {node.icon ? (
-            <span className="text-base leading-none">{node.icon}</span>
-          ) : isExpanded ? (
-            <FolderOpen className="w-4 h-4 text-primary/80" />
-          ) : (
-            <Folder className="w-4 h-4 opacity-40" />
-          )}
-        </div>
-
-        {/* 名称编辑或显示 */}
         {isEditing ? (
-          <input
-            ref={inputRef}
-            type="text"
-            value={ctx.editValue}
-            onChange={(e) => ctx.onEditChange(e.target.value)}
-            onBlur={() => ctx.onEndEdit(true)}
-            onKeyDown={handleKeyDown}
-            onClick={(e) => e.stopPropagation()}
-            className="flex-1 px-2 py-0.5 bg-background border border-primary/30 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/10 min-w-0"
-          />
+          <>
+            <FolderOpen size={16} className={s.folder} />
+            <input
+              ref={inputRef}
+              aria-label="文件夹名称"
+              className={s.rename}
+              value={ctx.editValue}
+              onChange={(e) => ctx.onEditChange(e.target.value)}
+              onBlur={() => ctx.onEndEdit(true)}
+              onKeyDown={handleKeyDown}
+            />
+          </>
         ) : (
-          <span
-            className="flex-1 text-[13px] truncate tracking-tight"
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              ctx.onStartEdit(node.id, node.name);
-            }}
-          >
-            {node.name}
-          </span>
-        )}
-
-        {/* 文章数量或操作按钮 */}
-        <div className="flex items-center">
-          {!isEditing && articles.length > 0 && !isSelected && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-card-border/30 text-muted/60 font-bold group-hover:hidden">
-              {articles.length}
-            </span>
-          )}
-
-          <div className="flex items-center opacity-0 group-hover:opacity-100 transition-all gap-0.5">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    ctx.onAddArticle(node.id);
-                  }}
-                  className="p-1 hover:bg-primary/10 hover:text-primary rounded-md transition-colors cursor-pointer"
-                >
-                  <FilePlus className="w-3.5 h-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={5}>
-                新建文章
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    ctx.onAddCategory(node.id);
-                  }}
-                  className="p-1 hover:bg-primary/10 hover:text-primary rounded-md transition-colors cursor-pointer"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={5}>
-                新建文件夹
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    ctx.onDeleteCategory(node.id);
-                  }}
-                  className="p-1 hover:bg-red-500/10 hover:text-red-400 rounded-md transition-colors cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="top" sideOffset={5}>
+          <>
+            <button
+              type="button"
+              className={s.entry}
+              aria-expanded={hasChildren ? isExpanded : undefined}
+              aria-label={node.name}
+              aria-current={isSelected ? 'true' : undefined}
+              title={node.name}
+              onClick={() => {
+                if (hasChildren) ctx.onToggleExpand(node.id);
+                ctx.onSelect(node.id, 'category');
+              }}
+              onDoubleClick={() => ctx.onStartEdit(node.id, node.name)}
+            >
+              <ChevronRight
+                size={14}
+                className={s.chevron}
+                style={{ visibility: hasChildren ? 'visible' : 'hidden' }}
+              />
+              {node.icon ? (
+                <i>{node.icon}</i>
+              ) : isExpanded && hasChildren ? (
+                <FolderOpen size={17} className={s.folder} />
+              ) : (
+                <Folder size={17} className={s.folder} />
+              )}
+              <span>{node.name}</span>
+              {articles.length > 0 && <small className={s.count}>{articles.length}</small>}
+            </button>
+            <DocumentActions label={node.name + ' 的更多操作'}>
+              <button disabled={ctx.creating} onClick={() => ctx.onAddArticle(node.id)}>
+                <FilePlus size={15} />
+                新建文档
+              </button>
+              <button onClick={() => ctx.onAddCategory(node.id)}>
+                <FolderPlus size={15} />
+                新建子文件夹
+              </button>
+              <button onClick={() => ctx.onStartEdit(node.id, node.name)}>
+                <Pencil size={15} />
+                重命名
+              </button>
+              <button onClick={() => ctx.onMakeBook('folder', node.id)}>
+                <BookPlus size={15} />
+                制作成书
+              </button>
+              <button data-danger="" onClick={() => ctx.onDeleteCategory(node.id)}>
+                <Trash2 size={15} />
                 删除文件夹
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
+              </button>
+            </DocumentActions>
+          </>
+        )}
       </div>
-
-      {/* 递归子内容 */}
       {isExpanded && (
-        <div className="animate-in slide-in-from-left-2 fade-in duration-300">
+        <div>
           {node.children.map((child) => (
             <CategoryNode key={child.id} node={child} />
           ))}
@@ -401,11 +340,7 @@ function CategoryNode({ node }: CategoryNodeProps) {
               categoryId={node.id}
             />
           ))}
-          <ArticleListTail
-            categoryId={node.id}
-            articlesLength={articles.length}
-            depth={node.depth + 1}
-          />
+          <ArticleListTail categoryId={node.id} articlesLength={articles.length} depth={node.depth + 1} />
         </div>
       )}
     </div>
@@ -418,33 +353,64 @@ interface DocTreeProps {
   onSelect: (id: string | null, type: 'category' | 'article' | null) => void;
   onAddArticle: (categoryId: string | null) => void;
   onDeleteArticle: (id: string) => void;
+  onMakeBook: (kind: 'folder' | 'post', id: string) => void;
+  creating: boolean;
+  onRemoveSelection: () => void;
 }
 
 export default function DocTree({
   selectedId,
   selectedType,
   onSelect,
-  onAddArticle: _onAddArticle,
+  onAddArticle,
   onDeleteArticle,
+  onMakeBook,
+  creating,
+  onRemoveSelection,
 }: DocTreeProps) {
-  void _onAddArticle;
   const confirm = useConfirm();
-  const { data: categories, mutate: refreshCategories } = useCategoryList();
-  const { data: articlesData, mutate: refreshArticles } = useArticleList({ limit: 1000, showAll: true });
-  const { trigger: createCategory } = useCreateCategory();
+  const { data: categories, error: folderError, mutate: refreshCategories } = useCategoryList();
+  const {
+    data: articlesData,
+    error: listError,
+    mutate: refreshArticles,
+  } = useArticleList({ limit: 1000, showAll: true });
+  const { trigger: createCategory, isMutating: addingFolder } = useCreateCategory();
   const { trigger: updateCategory } = useUpdateCategory();
   const { trigger: deleteCategory } = useDeleteCategory();
-  const { trigger: createArticle } = useCreateArticle();
+
   const { trigger: reorderArticles } = useReorderArticles();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const [draggedArticle, setDraggedArticle] = useState<ArticleListItem | null>(null);
-  const [dropTargetInfo, setDropTargetInfo] = useState<{ categoryId: string | null; insertIndex: number } | null>(null);
+  const [message, setMessage] = useState('');
+  const search = useRef<HTMLInputElement>(null);
 
-  const tree = categories ? buildCategoryTree(categories) : [];
+  useEffect(() => {
+    function find(e: KeyboardEvent) {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || e.target.closest('input,textarea,select,dialog'))
+      )
+        return;
+      if (!search.current?.getClientRects().length || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      search.current.focus();
+      search.current.select();
+    }
+    document.addEventListener('keydown', find);
+    return () => document.removeEventListener('keydown', find);
+  }, []);
+  const [draggedArticle, setDraggedArticle] = useState<ArticleListItem | null>(null);
+  const [dropTargetInfo, setDropTargetInfo] = useState<{
+    categoryId: string | null;
+    insertIndex: number;
+  } | null>(null);
+
+  const tree = useMemo(() => (categories ? buildCategoryTree(categories) : []), [categories]);
   const articles = useMemo(() => articlesData?.list || [], [articlesData?.list]);
 
   // 按分类分组文章（按 sortOrder 排序）
@@ -462,26 +428,28 @@ export default function DocTree({
   // 搜索过滤
   const filteredArticles = useMemo(() => {
     if (!searchQuery.trim()) return null;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
     return articles.filter(
       (a) =>
         a.title.toLowerCase().includes(q) ||
         a.excerpt?.toLowerCase().includes(q) ||
-        a.tags.some((t) => t.toLowerCase().includes(q))
+        a.tags.some((t) => t.toLowerCase().includes(q)),
     );
   }, [articles, searchQuery]);
 
-  // 展开包含选中项的分类
+  // Reveal the whole path when opening a nested document, including from search.
+  const parentId = selectedType === 'article' ? articles.find((a) => a.id === selectedId)?.categoryId : null;
   useEffect(() => {
-    if (selectedId && selectedType === 'article') {
-      const article = articles.find((a) => a.id === selectedId);
-      if (article?.categoryId) {
-        queueMicrotask(() => {
-          setExpandedIds((prev) => new Set([...prev, article.categoryId!]));
-        });
-      }
+    if (!parentId || !categories) return;
+    const parents = new Map(categories.map((c) => [c.id, c.parentId]));
+    const path = new Set<string>();
+    let id: string | null = parentId;
+    while (id && !path.has(id)) {
+      path.add(id);
+      id = parents.get(id) ?? null;
     }
-  }, [selectedId, selectedType, articles]);
+    queueMicrotask(() => setExpandedIds((prev) => new Set([...prev, ...path])));
+  }, [parentId, selectedId, categories]);
 
   const handleToggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -498,36 +466,30 @@ export default function DocTree({
   };
 
   const handleEndEdit = async (save: boolean) => {
-    if (save && editingId && editValue.trim()) {
-      try {
-        await updateCategory({ id: editingId, name: editValue.trim() });
-        refreshCategories();
-      } catch (error) {
-        console.error('Failed to rename:', error);
-      }
-    }
+    const name = editValue.trim();
     setEditingId(null);
-    setEditValue('');
+    if (!save || !editingId || !name || categories?.find((c) => c.id === editingId)?.name === name) return;
+    setMessage('');
+    try {
+      await updateCategory({ id: editingId, name });
+      await refreshCategories();
+    } catch {
+      setMessage('重命名失败，请重试');
+    }
   };
 
   const handleAddCategory = async (parentId: string | null) => {
+    if (addingFolder) return;
+    setMessage('');
     try {
       const result = await createCategory({ name: '新建文件夹', parentId });
-      if (parentId) {
-        setExpandedIds((prev) => new Set([...prev, parentId]));
-      }
+      if (!result) return;
       await refreshCategories();
-      if (result) {
-        const newId = (result as { id: string }).id;
-        if (newId) {
-          setTimeout(() => {
-            setEditingId(newId);
-            setEditValue('新建文件夹');
-          }, 100);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to create category:', error);
+      setSearchQuery('');
+      if (parentId) setExpandedIds((prev) => new Set([...prev, parentId]));
+      handleStartEdit(result.id, result.name);
+    } catch {
+      setMessage('创建文件夹失败，请重试');
     }
   };
 
@@ -541,39 +503,21 @@ export default function DocTree({
     });
     if (!confirmed) return;
     try {
+      setMessage('');
       await deleteCategory({ id });
-      refreshCategories();
-      if (selectedId === id && selectedType === 'category') {
-        onSelect(null, null);
-      }
-    } catch (error) {
-      console.error('Failed to delete category:', error);
+      const folders = await refreshCategories();
+      const selectedFolder = selectedType === 'category' ? selectedId : parentId;
+      if (selectedFolder && folders && !folders.some((c) => c.id === selectedFolder)) onRemoveSelection();
+      await refreshArticles();
+    } catch {
+      setMessage('删除文件夹失败，请重试');
     }
   };
 
-  const handleCreateArticle = async (categoryId: string | null) => {
-    try {
-      const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const result = await createArticle({
-        title: '无标题文档',
-        slug: `post-${uniqueId}`,
-        content: '',
-        published: false,
-        categoryId: categoryId,
-      });
-
-      await refreshArticles();
-
-      if (result) {
-        const newId = (result as { id: string }).id;
-        onSelect(newId, 'article');
-        if (categoryId) {
-          setExpandedIds((prev) => new Set([...prev, categoryId]));
-        }
-      }
-    } catch (error) {
-      console.error('Failed to create article:', error);
-    }
+  const handleCreateArticle = (categoryId: string | null) => {
+    setSearchQuery('');
+    onAddArticle(categoryId);
+    if (categoryId) setExpandedIds((prev) => new Set([...prev, categoryId]));
   };
 
   // 拖拽处理
@@ -604,14 +548,14 @@ export default function DocTree({
     const sourceCategoryKey = draggedArticle.categoryId || 'uncategorized';
     const targetCategoryKey = dropTargetInfo.categoryId || 'uncategorized';
     const targetArticles = articlesByCategory[targetCategoryKey] || [];
-    
+
     // 如果是移动到分类（insertIndex === -1），放到末尾
     let insertIndex = dropTargetInfo.insertIndex === -1 ? targetArticles.length : dropTargetInfo.insertIndex;
 
     // 如果是同分类内移动，需要调整 index
     const isSameCategory = sourceCategoryKey === targetCategoryKey;
     const currentIndex = targetArticles.findIndex((a) => a.id === draggedArticle.id);
-    
+
     if (isSameCategory && currentIndex !== -1) {
       // 如果向后移动，需要减 1（因为删除当前项后，后面的索引会前移）
       if (insertIndex > currentIndex) {
@@ -641,7 +585,8 @@ export default function DocTree({
       list: articles.map((article) => {
         if (article.id === draggedArticle.id) {
           // 被拖动的文章：更新 categoryId 和 sortOrder
-          return { ...article, categoryId: targetCategoryId, sortOrder: insertIndex };
+          const category = categories?.find((folder) => folder.id === targetCategoryId) ?? null;
+          return { ...article, category, categoryId: targetCategoryId, sortOrder: insertIndex };
         }
         // 目标分类中的其他文章：更新 sortOrder
         const reorderItem = reorderItems.find((item) => item.id === article.id);
@@ -665,12 +610,22 @@ export default function DocTree({
     handleDragEnd();
 
     // 异步发送 API 请求，不阻塞 UI
-    reorderArticles({ items: reorderItems }).catch((error) => {
-      console.error('Failed to reorder articles:', error);
+    reorderArticles({ items: reorderItems }).catch(() => {
+      setMessage('移动文档失败，请重试');
       // 如果失败，重新获取数据以恢复正确状态
       refreshArticles();
     });
-  }, [draggedArticle, dropTargetInfo, articlesByCategory, articles, articlesData, refreshArticles, reorderArticles, handleDragEnd]);
+  }, [
+    draggedArticle,
+    dropTargetInfo,
+    articlesByCategory,
+    articles,
+    articlesData,
+    categories,
+    refreshArticles,
+    reorderArticles,
+    handleDragEnd,
+  ]);
 
   const contextValue: TreeContextValue = {
     selectedId,
@@ -688,6 +643,9 @@ export default function DocTree({
     onToggleExpand: handleToggleExpand,
     onDeleteCategory: handleDeleteCategory,
     onDeleteArticle,
+    onMakeBook,
+    creating,
+    searching: !!filteredArticles,
     onAddCategory: handleAddCategory,
     onAddArticle: handleCreateArticle,
     onDragStart: handleDragStart,
@@ -697,49 +655,102 @@ export default function DocTree({
     onDrop: handleDrop,
   };
 
+  const loose = articlesByCategory.uncategorized;
+  const selectedFolder =
+    selectedType === 'category' ? categories?.find((item) => item.id === selectedId) : null;
+  const parents = new Set(categories?.map((item) => item.parentId));
+  const expandable =
+    categories?.filter((folder) => articlesByCategory[folder.id]?.length || parents.has(folder.id)) ?? [];
+  const expanded = expandable.some((c) => expandedIds.has(c.id));
+
   return (
     <TreeContext.Provider value={contextValue}>
-      <div className={`h-full flex flex-col bg-card/10 backdrop-blur-md ${draggedArticle ? 'cursor-grabbing' : ''}`}>
-        {/* 搜索栏 */}
-        <div className="p-4 space-y-4 border-b border-card-border/40">
-          <div className="relative group">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted/50 group-focus-within:text-primary/70 transition-colors" />
+      <div className={s.tree}>
+        <div className={s.controls}>
+          <div className={s.search}>
+            <Search size={16} />
             <input
-              type="text"
+              ref={search}
+              aria-label="搜索文档或标签"
+              aria-keyshortcuts="/"
+              placeholder="搜索文档或标签"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索文档或标签..."
-              className="w-full pl-9 pr-3 py-2 bg-background/50 border border-card-border/80 rounded-xl text-[13px] focus:outline-none focus:ring-4 focus:ring-primary/5 focus:border-primary/40 transition-all placeholder:text-muted/30"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                if (e.key === 'Escape' && searchQuery) {
+                  e.stopPropagation();
+                  setSearchQuery('');
+                }
+                if (e.key === 'Enter' && filteredArticles?.length)
+                  onSelect(filteredArticles[0].id, 'article');
+              }}
             />
+            {searchQuery ? (
+              <button
+                aria-label="清除搜索"
+                onClick={() => {
+                  setSearchQuery('');
+                  search.current?.focus();
+                }}
+              >
+                <X size={15} />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
           </div>
-
-          {/* 顶层快捷操作 */}
-          <div className="flex items-center gap-2">
+          <div className={s.create}>
             <button
-              onClick={() => handleCreateArticle(null)}
-              className="flex-1 flex items-center justify-center gap-2 py-2 bg-primary/5 border border-primary/10 hover:bg-primary/10 text-primary rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer"
+              disabled={creating}
+              title={selectedFolder ? '在「' + selectedFolder.name + '」中新建文档' : '新建文档'}
+              onClick={() => handleCreateArticle(selectedFolder?.id ?? null)}
             >
-              <FilePlus className="w-3.5 h-3.5" />
-              <span>新建文章</span>
+              {creating ? <Loader2 size={15} className="animate-spin" /> : <FilePlus size={15} />}
+              新建文档
             </button>
-            <button
-              onClick={() => handleAddCategory(null)}
-              className="flex-1 flex items-center justify-center gap-2 py-2 bg-card-border/20 border border-card-border/40 hover:bg-card-border/40 text-muted-foreground rounded-xl text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer"
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              <span>新建文件夹</span>
+            <button disabled={addingFolder} onClick={() => handleAddCategory(null)}>
+              {addingFolder ? <Loader2 size={15} className="animate-spin" /> : <FolderPlus size={15} />}
+              新建文件夹
             </button>
           </div>
         </div>
-
-        {/* 滚动树区域 */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
-          {filteredArticles ? (
-            <div className="space-y-0.5 animate-in fade-in duration-300">
-              <div className="px-4 py-3 text-[10px] font-bold uppercase tracking-[0.2em] text-muted/40 flex items-center gap-2">
-                <div className="w-1 h-1 rounded-full bg-primary/50" />
-                <span>找到 {filteredArticles.length} 个结果</span>
+        {message && (
+          <div className={s.error} role="alert">
+            {message}
+            <button aria-label="关闭提示" onClick={() => setMessage('')}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        <div className={s.scroll}>
+          {folderError || listError ? (
+            <div className={s.empty} role="alert">
+              加载文档失败
+              <button
+                onClick={() => {
+                  void refreshCategories();
+                  void refreshArticles();
+                }}
+              >
+                重试
+              </button>
+            </div>
+          ) : !categories || !articlesData ? (
+            <div className={s.empty}>
+              <Loader2 className="animate-spin" size={18} aria-label="加载文档中" />
+            </div>
+          ) : filteredArticles ? (
+            <>
+              <div className={s.section} role="status">
+                搜索结果 · {filteredArticles.length}
               </div>
+              {!filteredArticles.length && (
+                <div className={s.empty}>
+                  没有匹配的文档
+                  <button onClick={() => setSearchQuery('')}>返回文档列表</button>
+                </div>
+              )}
               {filteredArticles.map((article, index) => (
                 <ArticleNode
                   key={article.id}
@@ -749,53 +760,50 @@ export default function DocTree({
                   categoryId={article.categoryId}
                 />
               ))}
-            </div>
+            </>
           ) : (
-            <div className="space-y-1">
-              {/* 分类树 */}
-              {tree.map((node) => (
-                <CategoryNode key={node.id} node={node} />
-              ))}
-
-              {/* 未分类文章 */}
-              {articlesByCategory.uncategorized?.length > 0 && (
-                <div className="mt-6 pt-4 border-t border-card-border/40">
-                  <div className="px-4 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-muted/40 flex items-center justify-between">
-                    <span>未分类文档</span>
-                    <span>{articlesByCategory.uncategorized.length}</span>
+            <>
+              {tree.length > 0 && (
+                <>
+                  <div className={s.section}>
+                    文件夹
+                    {expandable.length > 0 && (
+                      <button
+                        onClick={() => setExpandedIds(new Set(expanded ? [] : expandable.map((c) => c.id)))}
+                      >
+                        {expanded ? '全部收起' : '全部展开'}
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-1">
-                    {articlesByCategory.uncategorized.map((article, index) => (
-                      <ArticleNode
-                        key={article.id}
-                        article={article}
-                        depth={0}
-                        index={index}
-                        categoryId="uncategorized"
-                      />
-                    ))}
-                    <ArticleListTail
-                      categoryId="uncategorized"
-                      articlesLength={articlesByCategory.uncategorized.length}
+                  {tree.map((node) => (
+                    <CategoryNode key={node.id} node={node} />
+                  ))}
+                </>
+              )}
+              {(loose.length > 0 || draggedArticle) && (
+                <>
+                  <div className={s.section}>
+                    未分类文档<span>{loose.length}</span>
+                  </div>
+                  {loose.map((article, index) => (
+                    <ArticleNode
+                      key={article.id}
+                      article={article}
                       depth={0}
+                      index={index}
+                      categoryId="uncategorized"
                     />
-                  </div>
+                  ))}
+                  <ArticleListTail categoryId="uncategorized" articlesLength={loose.length} depth={0} />
+                </>
+              )}
+              {!tree.length && !articles.length && (
+                <div className={s.empty}>
+                  <Files size={23} strokeWidth={1.5} />
+                  暂无文档或文件夹
                 </div>
               )}
-
-              {/* 空白状态 */}
-              {tree.length === 0 && articles.length === 0 && (
-                <div className="px-6 py-12 text-center space-y-4">
-                  <div className="w-12 h-12 bg-card-border/20 rounded-2xl flex items-center justify-center mx-auto">
-                    <Layout className="w-6 h-6 text-muted/20" />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium text-muted/60">空空如也</p>
-                    <p className="text-[11px] text-muted/40 uppercase tracking-widest">开始创建你的第一篇文档</p>
-                  </div>
-                </div>
-              )}
-            </div>
+            </>
           )}
         </div>
       </div>

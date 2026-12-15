@@ -1,3 +1,4 @@
+import { visibleBooks } from '@/lib/personal-reading';
 import OSS from 'ali-oss';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, success, ApiError } from '@/lib/api-response';
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
 
     // 查询书籍
     const book = await prisma.book.findUnique({
-      where: { id: bookId },
+      where: { id: bookId, isPrivate: false, AND: visibleBooks(userId) },
       select: {
         id: true,
         userId: true,

@@ -1,0 +1,56 @@
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  font-size: 15px;
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+}
+.links a {
+  border-bottom: 1px solid #d5a649;
+}
+.form,
+.form label {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+.form {
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  gap: 20px;
+  padding: 24px;
+  margin: 18px 0 30px;
+}
+.form textarea,
+.form select {
+  min-width: 0;
+  border: 1px solid var(--card-border);
+  background: var(--background);
+  padding: 12px;
+  border-radius: 10px;
+  line-height: 1.65;
+  font-size: 16px;
+}
+.form button {
+  justify-self: start;
+}
+.ticket {
+  border-top: 1px solid var(--card-border);
+  padding-block: 24px;
+  overflow-wrap: anywhere;
+}
+.ticket p {
+  margin: 12px 0 19px;
+  white-space: pre-wrap;
+}
+.ticket div {
+  padding: 18px;
+  background: var(--tint);
+  border-radius: 12px;
+}
+.ticket h3 {
+  font-size: 14px;
+  font-weight: 550;
+}

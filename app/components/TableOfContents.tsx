@@ -82,7 +82,7 @@ export default function TableOfContents({ content, className = '', onHeadingsCha
     if (headings.length === 0) return;
 
     const scrollContainer = document.getElementById('article-scroll-container');
-    if (!scrollContainer) return;
+
     
     const observer = new IntersectionObserver(
       (entries) => {
@@ -118,7 +118,10 @@ export default function TableOfContents({ content, className = '', onHeadingsCha
     const element = document.getElementById(id);
     const scrollContainer = document.getElementById('article-scroll-container');
     
-    if (element && scrollContainer) {
+    if (element && !scrollContainer) {
+      element.scrollIntoView({block:'start', behavior:'smooth'});
+      setActiveId(id);
+    } else if (element && scrollContainer) {
       const containerRect = scrollContainer.getBoundingClientRect();
       const elementRect = element.getBoundingClientRect();
       const relativeTop = elementRect.top - containerRect.top + scrollContainer.scrollTop;

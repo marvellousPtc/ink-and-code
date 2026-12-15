@@ -1,0 +1,362 @@
+.surface {
+  color: var(--foreground);
+  background: var(--background);
+  min-height: 80vh;
+  letter-spacing: 0;
+  padding: calc(var(--header-height) + clamp(42px, 5vw, 72px)) 5% 80px;
+}
+.wrap,
+.narrow,
+.loginGrid {
+  width: min(1080px, 100%);
+  margin: auto;
+}
+.narrow {
+  max-width: 770px;
+}
+.surface h1 {
+  font-family: var(--font-serif);
+  font-size: clamp(35px, 3.8vw, 54px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+.surface h1 span {
+  background: linear-gradient(
+    transparent 82%,
+    color-mix(in srgb, var(--marker) 56%, transparent) 82% 95%,
+    transparent 95%
+  );
+  white-space: nowrap;
+}
+.surface h2 {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.015em;
+}
+.surface p {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.95;
+}
+.surface .lead {
+  margin-top: 22px;
+  max-width: 570px;
+}
+.aboutHero,
+.loginGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 58px;
+  align-items: center;
+}
+.aboutHero h1 {
+  font-size: clamp(36px, 4.2vw, 60px);
+}
+.aboutArt {
+  height: 355px;
+  background: #eee url(/landing/dawn.webp) center 68% / cover;
+  border-radius: 22px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 48px;
+  margin: 74px 0;
+}
+.columns h2,
+.helpCard h2 {
+  margin: 22px 0 12px;
+}
+.columns p,
+.helpCard p {
+  font-size: 15px;
+}
+.contact {
+  border-top: 1px solid var(--card-border);
+  padding-top: 35px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.contact a,
+.helpCard a,
+.guest {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 550;
+  font-size: 15px;
+}
+.contact a:hover,
+.helpCard a:hover,
+.guest:hover {
+  text-decoration: underline;
+  text-decoration-color: #dea830;
+  text-underline-offset: 6px;
+}
+.helpGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  margin-top: 45px;
+}
+.helpCard {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  padding: 36px;
+  border-radius: 20px;
+  display: grid;
+  align-items: start;
+}
+.helpCard a {
+  margin-top: 28px;
+  align-self: end;
+}
+.helpCard:last-child {
+  background:
+    linear-gradient(100deg, #0c1c2ff5 12%, #14263ac2),
+    url(/landing/night.webp) center 67% / cover;
+  color: white;
+}
+.helpCard:last-child p {
+  color: #c7cad2;
+}
+.helpCard:last-child > svg {
+  color: #ffda79;
+}
+.questions {
+  margin-top: 62px;
+}
+.questions h2 {
+  margin-bottom: 22px;
+}
+.question,
+.article section {
+  border-bottom: 1px solid var(--card-border);
+  padding-block: 26px;
+}
+.question summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+  font-weight: 550;
+  list-style: none;
+}
+.question summary::-webkit-details-marker {
+  display: none;
+}
+.question[open] svg {
+  transform: rotate(180deg);
+}
+.question p {
+  margin: 14px 0 0;
+  font-size: 15px;
+}
+.article {
+  margin-top: 36px;
+}
+.article p {
+  margin-top: 12px;
+}
+.article a,
+.loginCard p a {
+  color: var(--bronze);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.loginSurface,
+.center {
+  min-height: calc(100svh - 117px);
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 58% 65%, var(--tint), transparent 68%), var(--background);
+}
+.loginGrid {
+  max-width: 980px;
+}
+.loginIntro p {
+  line-height: 1.34;
+}
+.loginCard {
+  border-radius: 22px;
+  border: 1px solid var(--card-border);
+  padding: 48px;
+  background: var(--card);
+  text-align: center;
+  box-shadow: 0 14px 48px #181a2409;
+}
+.loginCard h1 {
+  font-size: 28px;
+}
+.loginCard form {
+  margin: 32px 0 22px;
+}
+.loginCard p {
+  margin-top: 32px;
+  font-size: 13px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  font-size: 16px;
+  height: 49px;
+  background: var(--primary);
+  border-radius: 99px;
+  color: var(--primary-foreground);
+  transition:
+    transform 0.22s var(--ease),
+    box-shadow 0.22s;
+  padding: 0 23px;
+  font-weight: 500;
+}
+.button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px #16263820;
+}
+.loginCard .button {
+  width: 100%;
+}
+.center {
+  text-align: center;
+}
+.center p {
+  margin: 18px 0 24px;
+}
+.errorCode {
+  display: block;
+  margin-bottom: 15px;
+  font-weight: 700;
+  color: #956710;
+}
+@media (max-width: 800px) {
+  .surface {
+    padding: 102px 5% 64px;
+  }
+  .loginGrid,
+  .aboutHero,
+  .columns,
+  .helpGrid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .loginGrid {
+    max-width: 450px;
+  }
+  .loginIntro {
+    display: none;
+  }
+  .aboutArt {
+    height: 225px;
+  }
+  .columns {
+    gap: 32px;
+    margin: 42px 0;
+  }
+  .columns h2 {
+    margin: 10px 0;
+  }
+  .loginCard,
+  .helpCard {
+    padding: 30px 23px;
+  }
+  .loginCard h1 {
+    font-size: 24px;
+  }
+  .loginSurface {
+    min-height: calc(100svh - 130px);
+  }
+}
+
+.surface {
+  animation: siteEnter 0.22s ease-out;
+}
+@keyframes siteEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.question summary svg {
+  transition: transform 0.23s var(--ease);
+  flex-shrink: 0;
+}
+.question summary:hover,
+.article a:hover {
+  color: var(--bronze);
+}
+.article {
+  overflow-wrap: anywhere;
+}
+.article section:last-child {
+  border-bottom: 0;
+}
+.article h2 {
+  font-size: clamp(21px, 2vw, 25px);
+}
+.narrow .lead {
+  max-width: 690px;
+}
+.loginIntro {
+  border-radius: 24px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 44px 32px;
+  display: flex;
+  align-items: flex-end;
+  min-height: 442px;
+  background:
+    linear-gradient(transparent 18%, #041221ed),
+    url(/landing/night.webp) 50% 70% / cover;
+  color: #fff9e9;
+}
+.loginIntro p {
+  font-size: clamp(33px, 3.15vw, 48px);
+}
+.loginGrid {
+  gap: 30px;
+}
+.loginCard {
+  min-width: 0;
+}
+.loginCard h1 {
+  margin: 0;
+  letter-spacing: 0;
+}
+.loginBadge {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 20px;
+  background: var(--tint);
+  color: var(--bronze);
+}
+.loginIntro p {
+  font-family: var(--font-serif);
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: inherit;
+}
+.loginIntro span {
+  color: #f5d896;
+}
+@media (max-width: 800px) {
+  .loginIntro {
+    display: none;
+  }
+  .loginSurface {
+    min-height: 76svh;
+  }
+}

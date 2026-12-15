@@ -1,0 +1,191 @@
+.wrap {
+  max-width: 944px;
+  margin: auto;
+  text-align: center;
+}
+.wrap .intro {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  margin-top: 20px;
+  font-size: 14px;
+}
+.intro strong,
+.intro svg {
+  color: var(--bronze);
+}
+.intro strong {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.plans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  text-align: left;
+  margin: 35px 0 22px;
+}
+.plans article {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(24px, 2.6vw, 36px);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
+}
+.plans h2,
+.plans li,
+.plans a,
+.plans article p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plans h2 {
+  font-size: 21px;
+}
+.plans svg {
+  flex: none;
+  color: var(--bronze);
+}
+.plans article p {
+  margin-block: 22px;
+  gap: 5px 14px;
+  font-size: 14px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.plans strong {
+  font: 700 clamp(31px, 3vw, 40px)/1.3 var(--font-serif);
+  color: var(--foreground);
+}
+.plans ul {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  border-top: 1px solid var(--card-border);
+  margin-bottom: 28px;
+  padding-top: 24px;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.plans li {
+  align-items: flex-start;
+}
+.plans li svg {
+  margin-top: 4px;
+}
+.plans article + article {
+  background:
+    linear-gradient(115deg, #122237fa 13%, #142538dd 73%, #142538a1),
+    url(/landing/night.webp) center 64% / cover #132335;
+  color: #fff;
+  border-color: transparent;
+}
+.plans article + article p {
+  color: #e1e6ee;
+}
+.plans article + article strong {
+  color: white;
+}
+.plans article + article svg {
+  color: #ffdb88;
+}
+.plans article + article ul {
+  border-color: #ffffff30;
+}
+.plans a {
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 550;
+  border-radius: 11px;
+  height: 46px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  transition:
+    box-shadow 0.2s,
+    filter 0.2s;
+}
+.plans article + article a {
+  background: #ffdc88;
+  color: #1a1915;
+}
+.plans article a svg {
+  color: inherit;
+}
+.plans article a:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 4px 12px #101a2726;
+}
+.faq {
+  text-align: left;
+  border-top: 1px solid var(--card-border);
+  margin-top: 30px;
+  padding-top: 10px;
+}
+.faq h2 {
+  margin: 24px 0 8px;
+  font-size: 19px;
+}
+.faq p {
+  font-size: 15px;
+}
+.links {
+  display: flex;
+  gap: 10px 22px;
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 500;
+}
+.links a:first-child,
+.faq a {
+  color: var(--bronze);
+}
+.links a:hover,
+.faq a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 760px) {
+  .wrap h1 {
+    font-size: clamp(26px, 8.5vw, 40px);
+  }
+  .wrap .intro {
+    font-size: 13px;
+    margin-top: 14px;
+  }
+  .intro span {
+    width: 100%;
+  }
+  .plans {
+    grid-template-columns: 1fr;
+    max-width: 480px;
+    margin: 24px auto;
+    gap: 16px;
+  }
+  .plans article {
+    padding: 20px;
+  }
+  .plans article p {
+    margin-block: 14px;
+    font-size: 13px;
+  }
+  .plans h2 {
+    font-size: 18px;
+  }
+  .plans ul {
+    gap: 9px;
+    font-size: 14px;
+    padding-top: 16px;
+    margin-bottom: 20px;
+  }
+  .links {
+    font-size: 13px;
+    gap: 12px 18px;
+  }
+}

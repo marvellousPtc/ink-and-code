@@ -384,7 +384,7 @@ export async function parseEpubContent(
       continue;
     }
 
-    let htmlStr = htmlBuffer.toString('utf-8');
+    const htmlStr = htmlBuffer.toString('utf-8');
 
     // 提取 CSS（在提取 body 之前，因为 CSS 可能在 head 中）
     extractCss(htmlStr, chapterHref);
@@ -542,7 +542,7 @@ export async function parseEpubContentWithoutOss(
     const htmlBuffer = entries.get(chapterHref) || entries.get(manifestItem.href);
     if (!htmlBuffer) continue;
 
-    let htmlStr = htmlBuffer.toString('utf-8');
+    const htmlStr = htmlBuffer.toString('utf-8');
     extractCss(htmlStr, chapterHref);
     let bodyHtml = extractBody(htmlStr);
 

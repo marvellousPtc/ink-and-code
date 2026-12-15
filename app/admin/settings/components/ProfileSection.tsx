@@ -1,6 +1,6 @@
 'use client';
 
-import { User, Link2, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { User, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { AutoSaveField } from './AutoSaveField';
 import { useState, useRef, useEffect } from 'react';
 
@@ -27,12 +27,12 @@ export function ProfileSection({ profile, onUpdate, checkUsernameAvailability }:
   
   const checkTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Sync username from props if it changes externally
-  useEffect(() => {
-    if (profile.username && profile.username !== username) {
-        setUsername(profile.username);
-    }
-  }, [profile.username]);
+  const [previousUsername,setPreviousUsername]=useState(profile.username);
+  if(profile.username!==previousUsername){
+    setPreviousUsername(profile.username);
+    setUsername(profile.username||'');
+  }
+  useEffect(()=>()=>{if(checkTimeoutRef.current)clearTimeout(checkTimeoutRef.current)},[]);
 
   const handleUsernameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -76,13 +76,13 @@ export function ProfileSection({ profile, onUpdate, checkUsernameAvailability }:
   };
 
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-card-border/50 bg-card/50 flex items-center gap-2">
-            <User className="w-4 h-4 text-blue-500" />
-            <h2 className="text-sm font-semibold text-foreground">个人资料</h2>
+    <div className="inkPanel overflow-hidden">
+        <div className="px-6 py-5 border-b border-card-border bg-card flex items-center gap-2">
+            <User className="w-4 h-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">个人资料</h2>
         </div>
         
-        <div className="p-4 space-y-5">
+        <div className="p-6 space-y-5">
             {/* Username Field */}
             <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -92,7 +92,7 @@ export function ProfileSection({ profile, onUpdate, checkUsernameAvailability }:
                 </div>
                 
                 <div className="flex items-center gap-2">
-                     <span className="text-muted text-sm font-mono">/u/</span>
+                     <span className="text-muted text-sm font-mono">@</span>
                      <div className="flex-1 relative">
                         <input 
                             value={username}

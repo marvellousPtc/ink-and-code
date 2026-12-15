@@ -5,6 +5,7 @@
  * 走 ptc-cortex v1 API，使用阅读专用 system prompt。
  */
 
+import { AI_CHAT_ENABLED } from "@/lib/features";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -41,6 +42,7 @@ const ACTION_PROMPTS: Record<ReadingAction, string> = {
 };
 
 export async function POST(req: Request) {
+  if (!AI_CHAT_ENABLED) return new Response(null,{status:404});
   if (!CORTEX_API_KEY) {
     return Response.json({ error: "AI service not configured." }, { status: 500 });
   }

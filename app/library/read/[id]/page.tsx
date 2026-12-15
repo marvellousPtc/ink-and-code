@@ -9,11 +9,16 @@
  */
 'use client';
 
-import { use, useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { use, useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import { useConfirm, deleteHighlightPrompt } from '@/app/components/ConfirmDialog';
+import { post } from '@/lib/fetcher';
+import CollectionStudio from '@/app/components/collection/CollectionStudio';
+import PersonalReader from '@/app/components/reader/PersonalReader';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft, BookOpen, List, Settings, Bookmark, Highlighter,
-  Loader2, X, Moon, Sun, Type,
+  ArrowLeft, BookOpen, List, Settings, Bookmark, Highlighter, BookDown,
+  Loader2, X, Trash2,
   Maximize, Minimize
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
@@ -37,30 +42,32 @@ interface ReaderPageProps {
   params: Promise<{ id: string }>;
 }
 
+function subscribeViewport(listener:()=>void){
+  window.addEventListener('resize',listener);
+  return ()=>window.removeEventListener('resize',listener);
+}
 export default function ReaderPage({ params }: ReaderPageProps) {
   const { id } = use(params);
   const router = useRouter();
-  const { book, isLoading, mutate: mutateBook } = useBookDetail(id);
-
-  // 进入阅读页时后台 revalidate 最新进度，但**不阻塞渲染**。
-  // 阅读器先用缓存数据立即显示，进度通过 initialLocation 的后续变化自动恢复。
-  useEffect(() => {
-    if (id) mutateBook();
-  }, [id, mutateBook]);
-
+  const { book, isLoading, mutate: refreshBook } = useBookDetail(id);
   const { settings, mutate: mutateSettings } = useReadingSettings();
   const { saveSettings } = useSaveReadingSettings();
   const { saveProgress } = useSaveProgress();
   const { bookmarks, addBookmark, deleteBookmark, mutate: mutateBookmarks } = useBookmarks(id);
   const { highlights, addHighlight, deleteHighlight, updateHighlight, mutate: mutateHighlights } = useHighlights(id);
 
-  // ---- 首次加载保护 ----
-  // 有缓存时立即渲染阅读器（不等 revalidation）。
-  // 后台 revalidation 拿到最新 progress 后，initialLocation 变化 → EpubReaderView 自动跳页。
   const dataReady = !!book;
   const [readerReady, setReaderReady] = useState(false);
   const handleReaderReady = useCallback(() => setReaderReady(true), []);
 
+  const [edition, setEdition] = useState<string | null>(null);
+  // The detail request may have moved annotations after a chapter was edited.
+  // Replace earlier, concurrently fetched lists with that same snapshot.
+  useEffect(() => {
+    if (!book?.contents) return;
+    void mutateBookmarks(book.bookmarks, { revalidate: false });
+    void mutateHighlights(book.highlights, { revalidate: false });
+  }, [book, mutateBookmarks, mutateHighlights]);
   const [showToolbar, setShowToolbar] = useState(true);
   const [showSidebar, setShowSidebar] = useState<'toc' | 'bookmarks' | 'highlights' | 'settings' | null>(null);
   // 进度值存 ref（每次翻页更新，零开销），UI 显示用低频 state（≤1次/秒）
@@ -72,15 +79,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
 
   // 自动隐藏工具栏（移动端始终生效，桌面端仅全屏时生效）
   const autoHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMobileRef = useRef(false);
+  const mobile=useSyncExternalStore(subscribeViewport,()=>window.innerWidth<768,()=>false);
   const containerElRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    isMobileRef.current = window.innerWidth < 768;
-    const handleResize = () => { isMobileRef.current = window.innerWidth < 768; };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // ---- 全屏 API ----
   const toggleFullscreen = useCallback(async () => {
@@ -141,6 +141,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   // 键盘快捷键：F 键切换全屏
   useEffect(() => {
     const handleKeydown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (e.key==='Escape') {setShowSidebar(null); return;}
       // 避免在输入框中触发
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'f' || e.key === 'F') {
@@ -153,7 +155,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     return () => document.removeEventListener('keydown', handleKeydown);
   }, [toggleFullscreen]);
 
-  const shouldAutoHide = isMobileRef.current || isFullscreen;
+  const shouldAutoHide = (mobile && !book?.isPrivate) || isFullscreen;
 
   const resetAutoHide = useCallback(() => {
     if (!shouldAutoHide) return;
@@ -173,82 +175,80 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     };
   }, [showToolbar, showSidebar, shouldAutoHide, resetAutoHide]);
 
-  // 阅读时间计时器
-  const readTimeRef = useRef(0);
-  const lastSaveRef = useRef(Date.now());
+  const progressExtraRef = useRef<{ pageNumber?: number; settingsFingerprint?: string }>({});
+  const lastSaveRef = useRef(0);
+  const dirtyPosition = useRef(false);
+  const [progressFailed, setProgressFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const progressQueue = useRef(Promise.resolve());
+  const positionVersion = useRef(0);
+  const debounceSaveRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // 自动保存进度（30s 间隔）— 从 ref 读取最新值，不依赖 state
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (book && percentageRef.current > 0) {
-        const now = Date.now();
-        const delta = Math.floor((now - lastSaveRef.current) / 1000);
-        lastSaveRef.current = now;
-        readTimeRef.current += delta;
-
-        saveProgress({
-          bookId: id,
-          currentLocation: currentLocationRef.current || undefined,
-          percentage: percentageRef.current,
-          readTimeDelta: delta,
-          ...progressExtraRef.current,
-        }).catch(console.error);
+  // Only a device that actually moved may update the shared position.
+  // Background tabs stop counting time, and idle tabs send elapsed time alone.
+  const flushProgress = useCallback((leaving = false) => {
+    if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
+    const now = Date.now();
+    const delta = lastSaveRef.current ? Math.floor((now - lastSaveRef.current) / 1000) : 0;
+    const moved = dirtyPosition.current;
+    const loc = currentLocationRef.current;
+    const pct = percentageRef.current;
+    if (!moved && (!delta || (!loc && !pct))) return;
+    const payload = {
+      bookId: id,
+      readTimeDelta: Math.max(0, delta),
+      ...(moved && {currentLocation: loc ?? undefined, percentage: pct, ...progressExtraRef.current}),
+    };
+    lastSaveRef.current = now;
+    dirtyPosition.current = false;
+    // Keep writes ordered. A late response must never clear a newer unsynced location.
+    const version = positionVersion.current;
+    progressQueue.current = progressQueue.current.then(async () => {
+      try {
+        if (leaving) await post('/api/library/progress', payload, { keepalive: true });
+        else await saveProgress(payload);
+        if (moved && version === positionVersion.current) {
+          dirtyPosition.current = false;
+          setProgressFailed(false);
+        }
+      } catch {
+        if (moved && version === positionVersion.current) {
+          dirtyPosition.current = true;
+          setProgressFailed(true);
+        }
+      } finally {
+        if (moved) setRetrying(false);
       }
+    });
+  }, [id, saveProgress]);
+
+  useEffect(() => {
+    const resume = () => {
+      lastSaveRef.current = Date.now();
+      if (dirtyPosition.current) flushProgress();
+    };
+    const pause = () => {
+      if (lastSaveRef.current || dirtyPosition.current) flushProgress(true);
+      lastSaveRef.current = 0;
+    };
+    const visibility = () => document.hidden ? pause() : resume();
+    if (!document.hidden) resume();
+    const interval = setInterval(() => {
+      if (!document.hidden) flushProgress();
     }, 30000);
-
-    return () => clearInterval(interval);
-  }, [book, id, saveProgress]);
-
-  // ---- 离开页面时保存进度 ----
-  // saveDataRef 仅持有 props/state（book, id），闭包内无法直接引用。
-  // percentage / currentLocation 从各自 ref 实时读取，避免 render 快照滞后。
-  const saveDataRef = useRef({ book, id });
-  useEffect(() => {
-    saveDataRef.current = { book, id };
-  });
-
-  useEffect(() => {
-    const doSave = () => {
-      const { book: b, id: bookId } = saveDataRef.current;
-      const pct = percentageRef.current;
-      const loc = currentLocationRef.current;
-      if (!b || (!loc && pct <= 0)) return;
-      const delta = Math.floor((Date.now() - lastSaveRef.current) / 1000);
-      navigator.sendBeacon(
-        '/api/library/progress',
-        new Blob([JSON.stringify({
-          bookId,
-          currentLocation: loc,
-          percentage: pct,
-          readTimeDelta: delta,
-          ...progressExtraRef.current,
-        })], { type: 'application/json' })
-      );
-    };
-
-    // beforeunload: 桌面端关闭标签页/窗口
-    const handleBeforeUnload = () => doSave();
-    // visibilitychange: 移动端切 App / 切标签页
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') doSave();
-    };
-    // pagehide: 兜底
-    const handlePageHide = () => doSave();
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pagehide', handlePageHide);
-
-    // 组件卸载时保存（SPA 路由跳转触发，如点击返回按钮 router.push）
+    const online = () => { if (dirtyPosition.current && !document.hidden) flushProgress(); };
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', pause);
     return () => {
-      doSave();
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pagehide', handlePageHide);
+      pause();
+      clearInterval(interval);
+      clearTimeout(debounceSaveRef.current);
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', pause);
     };
-  // 空依赖：只在 mount/unmount 时运行，通过 ref 读取最新值
-   
-  }, []);
+  }, [flushProgress]);
 
   // 阅读器是否已发送过本地进度更新（一旦为 true，不再接受服务端覆盖）
   const hasLocalProgressRef = useRef(false);
@@ -258,17 +258,16 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     if (book?.progress && !hasLocalProgressRef.current) {
       percentageRef.current = book.progress.percentage;
       currentLocationRef.current = book.progress.currentLocation;
-      setDisplayPercentage(book.progress.percentage);
+      const pct=book.progress.percentage;
+      queueMicrotask(()=>setDisplayPercentage(pct));
     }
   }, [book?.progress]);
 
-  // 额外的进度数据（pageNumber + settingsFingerprint）
-  const progressExtraRef = useRef<{ pageNumber?: number; settingsFingerprint?: string }>({});
-  // 防抖保存定时器：翻页/设置变更后 1 秒内无新操作则保存到后端
-  const debounceSaveRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-
   const handleProgressUpdate = useCallback((pct: number, loc?: string, extra?: { pageNumber?: number; settingsFingerprint?: string }) => {
     // 存入 ref（零开销，不触发任何重渲染）
+    if (document.hidden) return;
+    positionVersion.current++;
+    dirtyPosition.current = true;
     hasLocalProgressRef.current = true;
     percentageRef.current = pct;
     if (loc) currentLocationRef.current = loc;
@@ -282,23 +281,12 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       }, 1000);
     }
 
-    // 防抖保存到后端：每次调用重置计时器，2 秒后执行
-    if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
-    debounceSaveRef.current = setTimeout(() => {
-      const now = Date.now();
-      const delta = Math.floor((now - lastSaveRef.current) / 1000);
-      lastSaveRef.current = now;
-      saveProgress({
-        bookId: id,
-        currentLocation: currentLocationRef.current || undefined,
-        percentage: percentageRef.current,
-        readTimeDelta: delta,
-        ...progressExtraRef.current,
-      }).catch(console.error);
-    }, 2000);
-  }, [id, saveProgress]);
+    clearTimeout(debounceSaveRef.current);
+    debounceSaveRef.current = setTimeout(() => flushProgress(), 1200);
+  }, [flushProgress]);
 
   const handleToggleToolbar = useCallback(() => {
+    if(!shouldAutoHide){setShowSidebar(null);return;}
     setShowToolbar(prev => {
       const next = !prev;
       if (next && shouldAutoHide) {
@@ -324,9 +312,33 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     mutateBookmarks();
   }, [id, addBookmark, mutateBookmarks]);
 
+  const [bookmarkStatus,setBookmarkStatus]=useState('');
+  const [bookmarkBusy,setBookmarkBusy]=useState(false);
+  const savePosition=async()=>{
+    if(!book || bookmarkBusy) return;
+    const pdf=book.format==='pdf';
+    const location=currentLocationRef.current || book.progress?.currentLocation || (pdf?'1':'0');
+    if(bookmarks.some(b=>b.location===location)) {
+      setBookmarkStatus('这里已有书签');
+      return;
+    }
+    const offset = location.startsWith('char:') ? Number(location.slice(5)) : 0;
+    const snippet = location.startsWith('char:') || Number(location) === 0
+      ? book.personalText?.slice(offset,offset+28).trim()
+      : Number(location) >= 100 ? '文末' : '';
+    const label = pdf ? '第 '+location+' 页' : Math.floor(percentageRef.current)+'% · '+(snippet || book.title);
+    setBookmarkBusy(true);
+    try{
+      await handleAddBookmark(location,label);
+      setBookmarkStatus('书签已保存');
+    }catch{setBookmarkStatus('未能保存，请重试');}
+    finally{setBookmarkBusy(false);}
+  };
+
   const handleAddHighlight = useCallback(async (text: string, location: string, color?: string, note?: string) => {
-    await addHighlight({ bookId: id, text, location, color, note });
+    const created = await addHighlight({ bookId: id, text, location, color, note });
     mutateHighlights();
+    return created?.id;
   }, [id, addHighlight, mutateHighlights]);
 
   const handleUpdateHighlight = useCallback(async (hlId: string, data: { color?: string; note?: string }) => {
@@ -334,10 +346,24 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     mutateHighlights();
   }, [updateHighlight, mutateHighlights]);
 
+  const confirm = useConfirm();
+  const [deleting, setDeleting] = useState('');
+  const [deleteFailed, setDeleteFailed] = useState('');
   const handleDeleteHighlight = useCallback(async (hlId: string) => {
-    await deleteHighlight({ id: hlId });
-    mutateHighlights();
-  }, [deleteHighlight, mutateHighlights]);
+    if (deleting || !(await confirm(deleteHighlightPrompt))) return false;
+    setDeleting(hlId);
+    setDeleteFailed('');
+    try {
+      await deleteHighlight({ id: hlId });
+      await mutateHighlights(items => items?.filter(item => item.id !== hlId), { revalidate: false });
+      return true;
+    } catch {
+      setDeleteFailed(hlId);
+      return false;
+    } finally {
+      setDeleting('');
+    }
+  }, [confirm, deleting, deleteHighlight, mutateHighlights]);
 
   // ---- 设置管理 ----
   // 使用 local state 作为主控源，解耦 SWR 依赖。
@@ -350,60 +376,55 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   };
 
   const [localSettings, setLocalSettings] = useState<ReadingSettingsData>(DEFAULT_SETTINGS);
+  const readerSettings = localSettings;
   const settingsInitialized = useRef(false);
+  const [settingsFailed,setSettingsFailed]=useState(false);
+  const unsent=useRef<Partial<ReadingSettingsData>>({});
   const sliderTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // 从服务器初始化一次（displaySettings + readerSettings 同步更新）
   useEffect(() => {
     if (settings && !settingsInitialized.current) {
       settingsInitialized.current = true;
-      setLocalSettings(settings);
-      setReaderSettings(settings);
+      queueMicrotask(()=>{setLocalSettings(settings)});
     }
   }, [settings]);
 
   // 显示用的设置 = local state（始终有值，不会是 null）
   const displaySettings = localSettings;
 
-  // 传给 reader 的设置（按钮类立即生效，滑块类防抖后生效）
-  const [readerSettings, setReaderSettings] = useState<ReadingSettingsData>(DEFAULT_SETTINGS);
-
-  // 按钮类设置（主题、字体）：立即更新 display + reader
-  const handleSettingsChange = useCallback(async (key: string, value: number | string) => {
-    const patch = { [key]: value };
-    setLocalSettings(prev => ({ ...prev, ...patch }));
-    setReaderSettings(prev => ({ ...prev, ...patch }));
+  // Keep all changed fields when adjusting several sliders in quick succession.
+  const flushSettings=useCallback(async()=>{
+    clearTimeout(sliderTimerRef.current);
+    const patch=unsent.current;
+    if(!Object.keys(patch).length)return;
+    unsent.current={};
     try {
-      await saveSettings(patch as Partial<ReadingSettingsData>);
-      mutateSettings();
-    } catch (e) {
-      console.error('Failed to sync settings:', e);
+      await saveSettings(patch);
+      setSettingsFailed(false);
+      void mutateSettings();
+    } catch {
+      unsent.current={...patch,...unsent.current};
+      setSettingsFailed(true);
     }
-  }, [saveSettings, mutateSettings]);
-
-  // 滑块类设置（字号、行高、页宽）：立即更新显示，防抖更新 reader + 服务器
-  const handleSliderChange = useCallback((key: string, value: number | string) => {
-    setLocalSettings(prev => ({ ...prev, [key]: value }));
-
-    if (sliderTimerRef.current) clearTimeout(sliderTimerRef.current);
-    sliderTimerRef.current = setTimeout(async () => {
-      setReaderSettings(prev => ({ ...prev, [key]: value }));
-      try {
-        await saveSettings({ [key]: value } as Partial<ReadingSettingsData>);
-        mutateSettings();
-      } catch (e) {
-        console.error('Failed to sync settings:', e);
-      }
-    }, 400);
-  }, [saveSettings, mutateSettings]);
-
-  // 清理防抖定时器
-  useEffect(() => {
-    return () => {
-      if (sliderTimerRef.current) clearTimeout(sliderTimerRef.current);
-      if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
-    };
-  }, []);
+  },[saveSettings,mutateSettings]);
+  const handleSettingsChange = useCallback((key:string, value:number|string, defer=false)=>{
+    const patch = { [key]: value };
+    settingsInitialized.current=true;
+    setLocalSettings(prev=>({...prev,...patch}));
+    Object.assign(unsent.current,patch);
+    clearTimeout(sliderTimerRef.current);
+    if(defer) sliderTimerRef.current=setTimeout(flushSettings,350);
+    else void flushSettings();
+  },[flushSettings]);
+  useEffect(()=>{
+    const save=()=>{void flushSettings()};
+    window.addEventListener('pagehide',save);
+    return ()=>{
+      window.removeEventListener('pagehide',save);
+      save();
+    }
+  },[flushSettings]);
 
   // 不使用 early return：始终渲染完整页面结构 + 遮罩层。
   // Early return 会导致 DOM 卸载/挂载产生绘制间隙（白色闪烁）。
@@ -416,25 +437,39 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   const isUnsupportedFormat = book ? (['mobi', 'azw3'].includes(format) && !book.readableUrl) : false;
 
   // 整体是否就绪：书籍数据加载完 + EPUB 渲染到正确位置
+  useEffect(() => {
+    if (!readerReady || !book || book.format !== 'epub') return;
+    const note = new URLSearchParams(window.location.search).get('note');
+    const target = book.highlights.find(h=>h.id===note);
+    if (target) navigateToRef.current?.(target.location);
+  }, [readerReady,book]);
   const showContent = !!book && !isLoading;
   const showEpubOverlay = format === 'epub' && !readerReady;
 
   return (
     <div
-      ref={containerElRef}
-      className={`fixed inset-0 z-50 ${
-        readerTheme === 'dark' ? 'text-[#c8c0b8]' :
+      ref={containerElRef} data-immersive="" data-reading-theme={readerTheme}
+      className={`fixed inset-0 z-50 overflow-hidden ${
+        readerTheme === 'dark' ? 'text-[#e1e3e7]' :
         readerTheme === 'sepia' ? 'text-[#5b4636]' :
-        'text-[#3d3428]'
+        'text-[#192634]'
       }`}
       style={{
         background: readerTheme === 'dark'
-          ? 'radial-gradient(ellipse at 50% 45%, #1e1a16 0%, #161310 65%, #100e0b 100%)'
+          ? 'radial-gradient(ellipse at 50% 45%, #1a2431 0%, #141e29 65%, #121b26 100%)'
           : readerTheme === 'sepia'
           ? 'radial-gradient(ellipse at 50% 45%, #e5d9c0 0%, #ddd0b4 65%, #d4c5a5 100%)'
-          : 'radial-gradient(ellipse at 50% 45%, #ece6dc 0%, #e4ddd2 65%, #dbd3c6 100%)'
+          : 'radial-gradient(ellipse at 50% 45%, #fffefa 0%, #faf8f3 65%, #f8f6f0 100%)'
       }}
     >
+      {edition && (
+        <CollectionStudio
+          userId={edition}
+          source={{ kind: 'book', id }}
+          close={() => setEdition(null)}
+          onSaved={() => { void refreshBook(); }}
+        />
+      )}
       {/* 阅读区域 — 占满全屏 */}
       <div className="absolute inset-0" onClick={handleToggleToolbar}>
           {showContent && isUnsupportedFormat && (
@@ -444,15 +479,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                 <h3 className="text-lg font-bold mb-2">暂不支持在线阅读</h3>
                 <p className="text-sm opacity-60 mb-4">
                   {book!.format.toUpperCase()} 格式需要安装 Calibre 进行转换。
-                  你可以下载原始文件在本地阅读。
+                  请将有权使用的内容转换为文字版 EPUB 或 PDF 后，重新导入私人书架。
                 </p>
-                <a
-                  href={book!.originalUrl}
-                  download
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors"
-                >
-                  下载原始文件
-                </a>
               </div>
             </div>
           )}
@@ -474,14 +502,16 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           )}
           {showContent && format === 'pdf' && (
             <PdfReaderView
-              url={directUrl}
+              key={id}
+              register={handleRegisterNavigate}
               bookId={id}
               initialPage={book!.progress?.currentLocation ? parseInt(book!.progress.currentLocation) : undefined}
               settings={readerSettings}
               onProgressUpdate={handleProgressUpdate}
             />
           )}
-          {showContent && ['txt', 'md', 'html', 'markdown'].includes(format) && (
+          {showContent && book.isPrivate && format !== 'pdf' && <PersonalReader book={book} highlights={highlights} settings={readerSettings} add={handleAddHighlight} progress={handleProgressUpdate} register={handleRegisterNavigate}/>}
+          {showContent && !book.isPrivate && ['txt', 'md', 'html', 'markdown'].includes(format) && (
             <HtmlReaderView
               url={proxyUrl}
               format={format}
@@ -495,14 +525,14 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       {/* 顶部工具栏 — 浮动在阅读区域上方 */}
       <div
         onPointerDown={resetAutoHide}
-        className={`absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-5 h-12 transition-all duration-300 backdrop-blur-xl ${
+        className={`absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-3 sm:px-5 h-14 transition-all duration-300 backdrop-blur-xl ${
           showToolbar ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         } ${
           readerTheme === 'dark'
-            ? 'bg-[#1e1a16]/75 border-b border-white/6'
+            ? 'bg-[#172330]/90 border-b border-white/6'
             : readerTheme === 'sepia'
             ? 'bg-[#e8dcc4]/75 border-b border-[#c9b894]/25'
-            : 'bg-[#f5f0e8]/75 border-b border-[#d4c5ae]/20'
+            : 'bg-[#fffefa]/90 border-b border-[#bcc0c6]/20'
         }`}
         style={{
           boxShadow: readerTheme === 'dark'
@@ -511,24 +541,25 @@ export default function ReaderPage({ params }: ReaderPageProps) {
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-1">
           <button
-            onClick={() => router.push('/library')}
-            className={`p-1.5 rounded-lg transition-colors ${
+            aria-label="返回私人书架" onClick={() => router.push('/library')}
+            className={`p-3 rounded-full shrink-0 transition-colors ${
               readerTheme === 'dark' ? 'hover:bg-white/10' : 'hover:bg-black/5'
             }`}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <span
-            className="text-sm font-medium truncate max-w-[120px] sm:max-w-md opacity-80"
-            style={{ fontFamily: 'Georgia, "Times New Roman", "Songti SC", serif' }}
+            className="text-sm font-medium truncate max-w-[22vw] sm:max-w-md opacity-80"
+            style={{ fontFamily: 'var(--font-sans)' }}
           >
             {book?.title}
           </span>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0">
+          {book?.contents && <button className="rounded-full p-3" title="导出和编辑文集" aria-label="导出和编辑文集" onClick={()=>{setShowSidebar(null);setEdition(book.userId)}}><BookDown size={17}/></button>}
           {([
             { key: 'toc', icon: List, title: '目录' },
             { key: 'bookmarks', icon: Bookmark, title: '书签' },
@@ -537,20 +568,21 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           ] as const).map(({ key, icon: Icon, title }) => (
             <button
               key={key}
-              onClick={() => setShowSidebar(showSidebar === key ? null : key)}
-              className={`p-2 rounded-lg transition-colors ${
+              hidden={(book?.isPrivate && !book.contents && key==='toc') || (format==='pdf' && key==='highlights')}
+              onClick={() => {setBookmarkStatus('');setShowSidebar(showSidebar === key ? null : key)}}
+              className={`p-3 rounded-full transition-colors ${
                 showSidebar === key
                   ? 'bg-primary/10 text-primary'
                   : readerTheme === 'dark' ? 'hover:bg-white/10 opacity-70' : 'hover:bg-black/5 opacity-60'
               }`}
-              title={title}
+              aria-label={title} aria-pressed={showSidebar===key} title={title}
             >
               <Icon className="w-4 h-4" />
             </button>
           ))}
           <button
             onClick={toggleFullscreen}
-            className={`p-2 rounded-lg transition-colors hidden sm:flex items-center justify-center ${
+            className={`p-3 rounded-full transition-colors hidden sm:flex items-center justify-center ${
               readerTheme === 'dark' ? 'hover:bg-white/10 opacity-70' : 'hover:bg-black/5 opacity-60'
             }`}
             title={isFullscreen ? '退出全屏 (F)' : '沉浸阅读 (F)'}
@@ -573,9 +605,9 @@ export default function ReaderPage({ params }: ReaderPageProps) {
               fixed inset-y-0 right-0 w-[85vw] max-w-80 z-50
               border-l shrink-0 flex flex-col overflow-hidden backdrop-blur-xl
               ${
-                readerTheme === 'dark' ? 'bg-[#1e1a16]/95 border-white/6' :
+                readerTheme === 'dark' ? 'bg-[#172330]/95 border-white/6' :
                 readerTheme === 'sepia' ? 'bg-[#e8dcc4]/95 border-[#c9b894]/25' :
-                'bg-[#f5f0e8]/95 border-[#d4c5ae]/20'
+                'bg-[#fffefa]/95 border-[#bcc0c6]/20'
               }
             `}
             style={{
@@ -592,23 +624,29 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                 {showSidebar === 'highlights' && '划线笔记'}
                 {showSidebar === 'settings' && '阅读设置'}
               </span>
-              <button onClick={() => setShowSidebar(null)} className="p-1 rounded hover:bg-black/5">
+              <button onClick={() => setShowSidebar(null)} aria-label="关闭侧栏" className="p-2.5 rounded-full hover:bg-black/5">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-4">
               {showSidebar === 'bookmarks' && (
                 <div className="space-y-2">
+                  {book?.isPrivate && <button type="button" className="inkButton w-full" onClick={savePosition} disabled={bookmarkBusy}><Bookmark size={15}/>在这里加书签</button>}
+                  {bookmarkStatus && <p role="status" className="text-xs py-2">{bookmarkStatus}</p>}
                   {bookmarks.length === 0 ? (
                     <p className="text-sm text-center py-8 opacity-50">暂无书签</p>
                   ) : (
                     bookmarks.map((bm) => (
                       <div key={bm.id} className="p-3 rounded-lg bg-black/5 text-sm">
                         <div className="flex items-center justify-between mb-1">
-                          <span className="font-medium truncate">{bm.title || '未命名书签'}</span>
+                          <button className="font-medium truncate text-left flex-1 py-1" onClick={()=>{navigateToRef.current?.(bm.location);setShowSidebar(null)}}>{bm.title || '未命名书签'}</button>
                           <button
-                            onClick={() => { deleteBookmark({ id: bm.id }); mutateBookmarks(); }}
+                            aria-label={'删除书签 '+(bm.title||'')}
+                            onClick={async () => {
+                              try { await deleteBookmark({ id: bm.id }); await mutateBookmarks(); setBookmarkStatus('书签已删除'); }
+                              catch { setBookmarkStatus('未能删除，请重试'); }
+                            }}
                             className="text-red-400 hover:text-red-500 p-0.5"
                           >
                             <X className="w-3 h-3" />
@@ -655,6 +693,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                         </div>
                       </div>
 
+                      <Link className="inkButton w-full my-3" href={'/library/notes?book='+id}>整理这本书的笔记 ↗</Link>
                       {/* 高亮列表 */}
                       {highlights.map((hl) => {
                         const colorHex =
@@ -671,11 +710,13 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                               'bg-black/3 hover:bg-black/6'
                             }`}
                             onClick={() => {
+                              if (hl.location === 'detached') return;
                               navigateToRef.current?.(hl.location);
                               setShowSidebar(null);
                             }}
                           >
                             <div className="px-3 pt-3 pb-2">
+                              {hl.location === 'detached' && <p className="text-xs opacity-70 mb-2">原文有变动，已保留摘录</p>}
                               {/* 高亮文字 */}
                               <div className="flex items-start gap-2">
                                 <div
@@ -694,7 +735,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                                   readerTheme === 'sepia' ? 'bg-[#c9b894]/8' :
                                   'bg-black/3'
                                 }`} style={{ opacity: 0.6 }}>
-                                  💬 {hl.note}
+                                  {hl.note}
                                 </div>
                               )}
                             </div>
@@ -707,13 +748,12 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  deleteHighlight({ id: hl.id });
-                                  mutateHighlights();
+                                  void handleDeleteHighlight(hl.id);
                                 }}
-                                className="opacity-0 group-hover:opacity-40 hover:opacity-70! p-1 rounded transition-opacity"
-                                title="删除"
+                                className="grid size-10 place-items-center rounded-lg opacity-65 hover:opacity-100 hover:bg-red-500/10 focus-visible:outline-2 focus-visible:opacity-100"
+                                title="删除划线" aria-label="删除划线" disabled={!!deleting}
                               >
-                                <X className="w-3 h-3" />
+                                {deleting === hl.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
                               </button>
                             </div>
                           </div>
@@ -726,18 +766,19 @@ export default function ReaderPage({ params }: ReaderPageProps) {
 
               {showSidebar === 'settings' && (
                 <div className="space-y-7">
+                  {settingsFailed && <p role="alert" className="text-sm">阅读设置未同步。<button className="underline" onClick={()=>void flushSettings()}>重新保存</button></p>}
                   {/* ---- 主题选择 ---- */}
                   <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-35 mb-3"
-                      style={{ fontFamily: 'Georgia, serif' }}>阅读主题</div>
+                    <div className="text-xs font-semibold tracking-wide opacity-75 mb-3"
+                      style={{ fontFamily: 'var(--font-sans)' }}>阅读主题</div>
                     <div className="flex gap-3 justify-center">
                       {[
-                        { value: 'light', label: '日光', pageBg: '#faf7f2', textColor: '#2d2518', outerBg: '#e4ddd2' },
+                        { value: 'light', label: '日光', pageBg: '#fff', textColor: '#141517', outerBg: '#f8f9fb' },
                         { value: 'sepia', label: '暖黄', pageBg: '#f4ecd8', textColor: '#4a3828', outerBg: '#d4c5a5' },
-                        { value: 'dark', label: '夜间', pageBg: '#282420', textColor: '#c8c0b8', outerBg: '#161310' },
+                        { value: 'dark', label: '夜间', pageBg: '#17181b', textColor: '#e1e3e7', outerBg: '#111214' },
                       ].map(({ value, label, pageBg, textColor, outerBg }) => (
                         <button
-                          key={value}
+                          key={value} aria-pressed={displaySettings.theme===value}
                           onClick={() => handleSettingsChange('theme', value)}
                           className={`flex flex-col items-center gap-1.5 transition-all ${
                             displaySettings.theme === value ? 'scale-105' : 'opacity-60 hover:opacity-80'
@@ -749,7 +790,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                             style={{
                               background: outerBg,
                               boxShadow: displaySettings.theme === value
-                                ? `0 0 0 2px ${value === 'dark' ? '#8a7050' : '#c49a6c'}, 0 2px 8px rgba(0,0,0,0.15)`
+                                ? `0 0 0 2px ${value === 'dark' ? '#d69d2a' : '#f1c75f'}, 0 2px 8px rgba(0,0,0,0.15)`
                                 : '0 1px 4px rgba(0,0,0,0.1)',
                             }}
                           >
@@ -765,7 +806,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                               ))}
                             </div>
                           </div>
-                          <span className="text-[10px] font-medium opacity-60">{label}</span>
+                          <span className="text-xs font-medium opacity-90">{label}</span>
                         </button>
                       ))}
                     </div>
@@ -776,37 +817,37 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                   {/* ---- 字号 ---- */}
                   <div>
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-35"
-                        style={{ fontFamily: 'Georgia, serif' }}>字号</span>
+                      <span className="text-xs font-semibold tracking-wide opacity-75"
+                        style={{ fontFamily: 'var(--font-sans)' }}>字号</span>
                       <div className="flex items-baseline gap-1">
                         <span
                           className="text-lg font-bold opacity-60 tabular-nums"
                           style={{
-                            fontFamily: 'Georgia, serif',
+                            fontFamily: 'var(--font-sans)',
                             fontSize: `${Math.min(22, Math.max(14, displaySettings.fontSize))}px`
                           }}
                         >Aa</span>
-                        <span className="text-[10px] opacity-30 tabular-nums ml-1">{displaySettings.fontSize}px</span>
+                        <span className="text-xs opacity-75 tabular-nums ml-1">{displaySettings.fontSize}px</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="text-[10px] opacity-30" style={{ fontFamily: 'Georgia, serif', fontSize: '11px' }}>A</span>
+                      <span className="text-[10px] opacity-30" style={{ fontFamily: 'var(--font-sans)', fontSize: '11px' }}>A</span>
                       <input
-                        type="range" min="12" max="28"
+                        type="range" aria-label="字号" min="12" max="28"
                         value={displaySettings.fontSize}
-                        onChange={(e) => handleSliderChange('fontSize', parseInt(e.target.value))}
-                        className="reader-slider flex-1"
+                        onChange={(e) => handleSettingsChange('fontSize', parseInt(e.target.value), true)}
+                        className="readingControl flex-1"
                       />
-                      <span className="text-sm opacity-30" style={{ fontFamily: 'Georgia, serif', fontSize: '18px' }}>A</span>
+                      <span className="text-sm opacity-30" style={{ fontFamily: 'var(--font-sans)', fontSize: '18px' }}>A</span>
                     </div>
                   </div>
 
                   {/* ---- 行高 ---- */}
                   <div>
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-35"
-                        style={{ fontFamily: 'Georgia, serif' }}>行距</span>
-                      <span className="text-[10px] opacity-30 tabular-nums">{displaySettings.lineHeight}</span>
+                      <span className="text-xs font-semibold tracking-wide opacity-75"
+                        style={{ fontFamily: 'var(--font-sans)' }}>行距</span>
+                      <span className="text-xs opacity-75 tabular-nums">{displaySettings.lineHeight}</span>
                     </div>
                     <div className="flex items-center gap-3">
                       {/* 行距预览 */}
@@ -816,10 +857,10 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                         <div className="w-3 h-[2px] rounded-full bg-current" />
                       </div>
                       <input
-                        type="range" min="1.2" max="2.4" step="0.1"
+                        type="range" aria-label="行距" min="1.2" max="2.4" step="0.1"
                         value={displaySettings.lineHeight}
-                        onChange={(e) => handleSliderChange('lineHeight', parseFloat(e.target.value))}
-                        className="reader-slider flex-1"
+                        onChange={(e) => handleSettingsChange('lineHeight', parseFloat(e.target.value), true)}
+                        className="readingControl flex-1"
                       />
                       <div className="flex flex-col gap-[4px] opacity-25">
                         <div className="w-3 h-[2px] rounded-full bg-current" />
@@ -832,15 +873,15 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                   {/* ---- 页宽（桌面端） ---- */}
                   <div className="hidden sm:block">
                     <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-35"
-                        style={{ fontFamily: 'Georgia, serif' }}>页面宽度</span>
-                      <span className="text-[10px] opacity-30 tabular-nums">{displaySettings.pageWidth}px</span>
+                      <span className="text-xs font-semibold tracking-wide opacity-75"
+                        style={{ fontFamily: 'var(--font-sans)' }}>页面宽度</span>
+                      <span className="text-xs opacity-75 tabular-nums">{displaySettings.pageWidth}px</span>
                     </div>
                     <input
-                      type="range" min="600" max="1200" step="50"
+                      type="range" aria-label="页面宽度" min="600" max="1200" step="50"
                       value={displaySettings.pageWidth}
-                      onChange={(e) => handleSliderChange('pageWidth', parseInt(e.target.value))}
-                      className="reader-slider w-full"
+                      onChange={(e) => handleSettingsChange('pageWidth', parseInt(e.target.value), true)}
+                      className="readingControl w-full"
                     />
                   </div>
 
@@ -848,8 +889,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
 
                   {/* ---- 字体 ---- */}
                   <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.15em] opacity-35 mb-3"
-                      style={{ fontFamily: 'Georgia, serif' }}>字体</div>
+                    <div className="text-xs font-semibold tracking-wide opacity-75 mb-3"
+                      style={{ fontFamily: 'var(--font-sans)' }}>字体</div>
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { value: 'system', label: '系统默认', font: '-apple-system, system-ui, sans-serif' },
@@ -858,12 +899,12 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                         { value: 'mono', label: '等宽体', font: '"SF Mono", "Fira Code", monospace' },
                       ].map(({ value, label, font }) => (
                         <button
-                          key={value}
+                          key={value} aria-pressed={displaySettings.fontFamily===value}
                           onClick={() => handleSettingsChange('fontFamily', value)}
                           className={`py-2.5 px-3 rounded-xl text-xs transition-all ${
                             displaySettings.fontFamily === value
                               ? 'shadow-sm'
-                              : 'opacity-50 hover:opacity-70'
+                              : 'opacity-75 hover:opacity-95'
                           }`}
                           style={{
                             fontFamily: font,
@@ -872,7 +913,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                               : 'transparent',
                             border: `1.5px solid ${
                               displaySettings.fontFamily === value
-                                ? (readerTheme === 'dark' ? '#8a7050' : '#c49a6c')
+                                ? (readerTheme === 'dark' ? '#d69d2a' : '#f1c75f')
                                 : (readerTheme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)')
                             }`,
                           }}
@@ -885,7 +926,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                 </div>
               )}
 
-              {showSidebar === 'toc' && (
+              {showSidebar==='toc'&&book?.contents && <nav aria-label="文集目录">{book.contents.map((part,i)=><button key={part.id} className="flex gap-3 w-full text-left py-3 border-b border-current/10 hover:opacity-70" onClick={()=>{navigateToRef.current?.('char:'+part.offset);setShowSidebar(null)}}><span className="opacity-60 tabular-nums">{String(i+1).padStart(2,'0')}</span><span className="break-all">{part.title}</span></button>)}</nav>}
+              {showSidebar === 'toc' && !book?.contents && (
                 <p className="text-sm text-center py-8 opacity-50">
                   目录将在打开 EPUB 书籍时显示
                 </p>
@@ -895,6 +937,20 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           </>
         )}
 
+      {(progressFailed || deleteFailed) && (
+        <div className="absolute bottom-20 inset-x-4 z-[60] mx-auto w-fit max-w-[90%] rounded-xl border border-card-border bg-card text-foreground shadow-lg px-4 py-3 text-sm grid gap-2">
+          {progressFailed && <p role="alert">阅读进度未同步。
+            <button className="underline underline-offset-4" disabled={retrying} onClick={() => {
+              if (dirtyPosition.current) { setRetrying(true); flushProgress(); }
+            }}>{retrying ? '正在重试…' : '重试同步'}</button>
+          </p>}
+          {deleteFailed && <p role="alert">划线删除失败。
+            <button className="underline underline-offset-4" onClick={() => void handleDeleteHighlight(deleteFailed)}>重试删除</button>
+            <button className="ml-3" onClick={()=>setDeleteFailed('')}>关闭</button>
+          </p>}
+        </div>
+      )}
+
       {/* 底部进度条 — 浮动在阅读区域下方 */}
       <div
         onPointerDown={resetAutoHide}
@@ -902,10 +958,10 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           showToolbar ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
         } ${
           readerTheme === 'dark'
-            ? 'bg-[#1e1a16]/75 border-t border-white/6'
+            ? 'bg-[#172330]/90 border-t border-white/6'
             : readerTheme === 'sepia'
             ? 'bg-[#e8dcc4]/75 border-t border-[#c9b894]/25'
-            : 'bg-[#f5f0e8]/75 border-t border-[#d4c5ae]/20'
+            : 'bg-[#fffefa]/90 border-t border-[#bcc0c6]/20'
         }`}
         style={{
           boxShadow: readerTheme === 'dark'
@@ -926,8 +982,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
             style={{
               width: `${displayPercentage}%`,
               background: readerTheme === 'dark'
-                ? 'linear-gradient(90deg, #8a7050, #b8956e)'
-                : 'linear-gradient(90deg, #c4996c, #d4aa7e)'
+                ? 'linear-gradient(90deg, #d69d2a, #b8956e)'
+                : 'linear-gradient(90deg, #ffca49, #edb537)'
             }}
           />
         </div>
@@ -935,7 +991,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           className="text-[11px] tabular-nums shrink-0 opacity-40"
           style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 500 }}
         >
-          {Math.round(displayPercentage)}%
+          {Math.floor(displayPercentage)}%
         </span>
       </div>
 
@@ -961,9 +1017,9 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       >
         {!book && !isLoading ? (
           <div className="text-center">
-            <BookOpen className="w-12 h-12 mx-auto mb-4" style={{ opacity: 0.3, color: readerTheme === 'dark' ? '#c8c0b8' : '#3d3428' }} />
-            <h2 className="text-lg font-bold mb-2" style={{ color: readerTheme === 'dark' ? '#c8c0b8' : '#3d3428' }}>书籍不存在</h2>
-            <button onClick={() => router.push('/library')} className="text-primary text-sm hover:underline">
+            <BookOpen className="w-12 h-12 mx-auto mb-4" style={{ opacity: 0.3, color: readerTheme === 'dark' ? '#e1e3e7' : '#1c1e21' }} />
+            <h2 className="text-lg font-bold mb-2" style={{ color: readerTheme === 'dark' ? '#e1e3e7' : '#1c1e21' }}>书籍不存在</h2>
+            <button aria-label="返回阅读空间" onClick={() => router.push('/library')} className="text-primary text-sm hover:underline">
               返回书架
             </button>
           </div>
@@ -976,7 +1032,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
             <span
               className="text-xs"
               style={{
-                fontFamily: 'Georgia, "Times New Roman", "Songti SC", serif',
+                fontFamily: 'var(--font-sans)',
                 letterSpacing: '1px',
                 color: readerTheme === 'dark' ? 'rgba(200,192,184,0.4)' : 'rgba(80,60,30,0.25)',
               }}

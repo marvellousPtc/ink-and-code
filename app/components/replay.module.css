@@ -1,0 +1,279 @@
+.frame {
+  --paper: var(--card);
+  --edge: var(--card-border);
+  --sub: var(--muted);
+  --ink-color: var(--foreground);
+  --button: var(--primary);
+  --on-button: var(--primary-foreground);
+  width: min(100%, 840px);
+  margin: auto;
+  color: var(--ink-color);
+  scroll-margin-top: 92px;
+}
+.frame[data-demo='true'] {
+  --paper: white;
+  --edge: #e1e3e8;
+  --sub: #60646d;
+  --ink-color: #141518;
+  --button: #161719;
+  --on-button: #fff;
+}
+.top,
+.top span,
+.top button,
+.choices,
+.choices button,
+.origin,
+.origin a,
+.bottom,
+.bottom :is(a, button),
+.actions,
+.actions :is(a, button, span) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.top,
+.bottom,
+.origin,
+.actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.top,
+.bottom {
+  color: var(--sub);
+  font-size: 14px;
+  padding: 14px 3px;
+}
+.top span {
+  font-weight: 600;
+  color: var(--ink-color);
+  font-size: 16px;
+}
+.top button,
+.bottom :is(a, button) {
+  padding: 8px 0;
+  gap: 4px;
+}
+.top button:hover,
+.origin a:hover,
+.bottom :is(a, button):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.paper {
+  text-align: center;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  padding: clamp(34px, 4.4vw, 64px) clamp(20px, 5vw, 74px);
+  position: relative;
+  isolation: isolate;
+  box-shadow:
+    0 2px 6px #1112,
+    0 24px 54px -24px #18202b20,
+    0 10px 0 -4px var(--paper),
+    0 10px 0 -3px var(--edge);
+  animation: in 0.35s ease-out;
+}
+.date {
+  font-size: 14px;
+  color: var(--sub);
+}
+.paper blockquote {
+  font-size: clamp(24px, 2.5vw, 38px);
+  font-weight: 650;
+  line-height: 1.6;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  margin: 18px auto 30px;
+  overflow-wrap: anywhere;
+  max-height: 35svh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.paper h2 {
+  font-size: 18px;
+  line-height: 1.6;
+  font-weight: 500;
+  margin-bottom: 16px;
+}
+.paper h2 span {
+  position: absolute;
+}
+.choices {
+  justify-content: center;
+  gap: 12px;
+}
+.choices button {
+  justify-content: center;
+  border-radius: 50px;
+  font-size: 16px;
+  font-weight: 500;
+  border: 1px solid var(--edge);
+  width: min(29%, 132px);
+  height: 48px;
+  transition:
+    background 0.18s,
+    transform 0.18s;
+}
+.choices button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #e1b02f;
+}
+.choices button[aria-pressed='true'] {
+  background: #ffda72;
+  color: #18191b;
+  border-color: #ffda72;
+}
+.frame button:disabled {
+  cursor: default;
+}
+.reveal {
+  margin-top: 34px;
+  text-align: left;
+  border-top: 1px solid var(--edge);
+  padding-top: 24px;
+  animation: in 0.4s ease both;
+}
+.origin {
+  font-size: 14px;
+  color: var(--sub);
+}
+.origin a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.origin a svg {
+  flex-shrink: 0;
+}
+.origin strong {
+  font-size: 14px;
+  color: var(--ink-color);
+  background: linear-gradient(transparent 57%, #f6bf4555 57%);
+  font-weight: 600;
+}
+.line {
+  margin: 24px 0 24px 7px;
+}
+.line > div {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 10px;
+  padding: 0 0 19px 24px;
+  position: relative;
+}
+.line > div:before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  top: 12px;
+  bottom: -11px;
+  background: var(--edge);
+  left: 0;
+}
+.line > div:last-child:before {
+  display: none;
+}
+.line > div:after {
+  position: absolute;
+  content: '';
+  width: 9px;
+  height: 9px;
+  background: var(--edge);
+  border-radius: 50%;
+  left: -4px;
+  top: 8px;
+}
+.line > div:last-child:after {
+  background: #f4bc31;
+  box-shadow: 0 0 0 5px #f7c44e26;
+}
+.line > div:last-child {
+  font-weight: 600;
+  padding-bottom: 0;
+}
+.line > div span {
+  font-size: 14px;
+  color: var(--sub);
+  line-height: 25px;
+}
+.line p {
+  font-size: 15px;
+  line-height: 25px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.actions {
+  margin-top: 24px;
+  font-size: 14px;
+}
+.actions a,
+.actions .save {
+  margin-left: auto;
+  background: var(--button);
+  color: var(--on-button);
+  border-radius: 11px;
+  padding: 12px 18px;
+}
+.actions span {
+  color: var(--sub);
+}
+.bottom {
+  margin-top: 12px;
+}
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (max-width: 600px) {
+  .top span {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .top button {
+    font-size: 13px;
+  }
+  .paper {
+    padding: 30px 16px;
+    border-radius: 20px;
+  }
+  .paper h2 {
+    font-size: 16px;
+  }
+  .choices {
+    gap: 7px;
+  }
+  .choices button {
+    width: 33%;
+    font-size: 14px;
+    height: 42px;
+    gap: 4px;
+  }
+  .choices svg {
+    width: 15px;
+  }
+  .line > div {
+    grid-template-columns: 1fr;
+    gap: 1px;
+    padding-left: 18px;
+  }
+  .actions {
+    font-size: 13px;
+    gap: 14px;
+  }
+  .actions a,
+  .actions .save {
+    padding: 12px 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper,
+  .reveal {
+    animation: none;
+  }
+}

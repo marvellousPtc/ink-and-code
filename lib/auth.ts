@@ -43,6 +43,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true, // 信任所有主机（生产环境建议配置 AUTH_URL）
   providers: [
     GitHub({
+      // GitHub includes this issuer in OAuth callbacks (RFC 9207).
+      issuer: "https://github.com/login/oauth",
       clientId: process.env.GITHUB_CLIENT_ID!,
       clientSecret: process.env.GITHUB_CLIENT_SECRET!,
     }),

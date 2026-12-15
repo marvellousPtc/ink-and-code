@@ -168,7 +168,7 @@ export function useCreateArticle() {
  */
 async function updateArticleFetcher(
   url: string,
-  { arg }: { arg: Partial<ArticleInput> & { id: string } }
+  { arg }: { arg: Partial<ArticleInput> & { id: string; expectedUpdatedAt: string } }
 ) {
   const res = await post<Article>(url, arg as unknown as Record<string, unknown>);
   return res.data;

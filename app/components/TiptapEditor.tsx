@@ -21,6 +21,7 @@ import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { common, createLowlight } from 'lowlight';
 import { useCallback, useEffect, useState, useRef } from 'react';
+import EditorTools from './EditorTools';
 import { marked } from 'marked';
 import {
   Bold,
@@ -46,9 +47,7 @@ import {
   Trash2,
   Columns,
   Rows,
-  Sparkles,
 } from 'lucide-react';
-import AiWritingMenu from './AiWritingMenu';
 import { Toggle } from '@/components/ui/toggle';
 import {
   Tooltip,
@@ -67,91 +66,38 @@ interface UrlDialogProps {
 }
 
 function UrlDialog({ isOpen, onClose, onConfirm, title, placeholder = '请输入 URL', initialValue = '' }: UrlDialogProps) {
-  const [url, setUrl] = useState(initialValue);
+  const dialog = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    setUrl(initialValue);
-  }, [initialValue]);
-
-  useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [isOpen]);
-
-  const handleConfirm = () => {
-    onConfirm(url);
-    setUrl('');
-    onClose();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleConfirm();
-    } else if (e.key === 'Escape') {
-      onClose();
-    }
-  };
-
+  useEffect(()=>{
+    if(!isOpen)return;
+    const node = dialog.current!;
+    node.showModal();
+    inputRef.current?.select();
+    return ()=>node.close();
+  },[isOpen]);
   if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* 背景遮罩 */}
-      <div 
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
-        onClick={onClose}
-      />
-      
-      {/* 弹窗内容 */}
-      <div className="relative z-10 w-full max-w-md mx-4 bg-background border border-border rounded-xl shadow-2xl animate-in zoom-in-95 fade-in duration-200">
-        {/* 头部 */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h3 className="text-lg font-semibold text-foreground">{title}</h3>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        
-        {/* 输入区域 */}
-        <div className="px-5 py-4">
-          <input
-            ref={inputRef}
-            type="url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={placeholder}
-            className="w-full px-4 py-3 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all placeholder:text-muted-foreground"
-          />
-          <p className="mt-2 text-xs text-muted-foreground">
-            提示：输入完整 URL（如 https://example.com）
-          </p>
-        </div>
-        
-        {/* 底部按钮 */}
-        <div className="flex items-center justify-end gap-3 px-5 py-4 border-t border-border rounded-b-xl">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground bg-background border border-border rounded-lg transition-colors cursor-pointer"
-          >
-            取消
-          </button>
-          <button
-            onClick={handleConfirm}
-            className="px-4 py-2 text-sm font-medium text-primary-foreground bg-primary rounded-lg hover:bg-primary/90 transition-colors cursor-pointer"
-          >
-            确认
-          </button>
-        </div>
+    <dialog ref={dialog} className="inkDialog inkPanel" aria-label={title} onCancel={onClose}>
+      <div className="rowBetween">
+        <h2>{title}</h2>
+        <button type="button" className="iconButton" aria-label="关闭" onClick={onClose}><X size={17}/></button>
       </div>
-    </div>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        const url=inputRef.current?.value.trim() || '';
+        dialog.current?.close();
+        onClose();
+        onConfirm(url);
+      }}>
+        <input ref={inputRef} type="text" inputMode="url" defaultValue={initialValue} placeholder={placeholder}
+          aria-label="网址" className="inkField" required={!initialValue} maxLength={2048} />
+        <p className="text-sm text-muted">{initialValue?'清空网址后确认，即可移除链接。':'输入完整网址，例如 https://example.com'}</p>
+        <div className="flex justify-end gap-3">
+          <button type="button" className="lineButton" onClick={onClose}>取消</button>
+          <button type="submit" className="inkButton">确认</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -162,6 +108,7 @@ interface TiptapEditorProps {
   onChange: (json: string) => void;
   placeholder?: string;
   headerContent?: React.ReactNode;
+  onEditor?: (editor: import('@tiptap/core').Editor | null) => void;
 }
 
 // 工具栏按钮
@@ -183,6 +130,7 @@ function ToolbarToggle({
       <TooltipTrigger asChild>
         <Toggle
           size="sm"
+          aria-label={tooltip}
           pressed={pressed}
           onPressedChange={onPressedChange}
           disabled={disabled}
@@ -203,6 +151,7 @@ export default function TiptapEditor({
   onChange,
   placeholder = '开始写作...',
   headerContent,
+  onEditor,
 }: TiptapEditorProps) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -276,7 +225,7 @@ export default function TiptapEditor({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        codeBlock: false,
+        codeBlock: false, link:false,
         heading: {
           levels: [1, 2, 3],
         },
@@ -324,6 +273,9 @@ export default function TiptapEditor({
     },
     editorProps: {
       attributes: {
+        'aria-label':'文档正文',
+        role:'textbox',
+        'aria-multiline':'true',
         class: 'tiptap focus:outline-none prose prose-lg dark:prose-invert max-w-none leading-relaxed',
       },
       handleKeyDown: (view, event) => {
@@ -354,6 +306,11 @@ export default function TiptapEditor({
   });
 
   useEffect(() => {
+    onEditor?.(editor);
+    return () => onEditor?.(null);
+  }, [editor, onEditor]);
+
+  useEffect(() => {
     if (editor && content) {
       const currentContent = JSON.stringify(editor.getJSON());
       if (currentContent !== content) {
@@ -361,7 +318,7 @@ export default function TiptapEditor({
         if (parsed) {
           // 使用 queueMicrotask 避免 flushSync 警告
           queueMicrotask(() => {
-            editor.commands.setContent(parsed);
+            if(!editor.isDestroyed) editor.commands.setContent(parsed,{emitUpdate:false});
           });
         }
       }
@@ -614,7 +571,7 @@ export default function TiptapEditor({
   }
 
   return (
-    <div className="group/editor flex flex-col min-h-[600px]">
+    <div className="group/editor flex flex-col min-h-full">
       {/* 隐藏的文件输入 */}
       <input
         ref={fileInputRef}
@@ -652,7 +609,7 @@ export default function TiptapEditor({
       )}
       
       {/* 悬浮工具栏 */}
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-1 p-2 bg-background border-b border-card-border/60 shadow-sm transition-all duration-300 opacity-60 hover:opacity-100 group-focus-within/editor:opacity-100 group-focus-within/editor:shadow-md">
+      <EditorTools>
         {/* 文本格式 */}
         <div className="flex items-center gap-0.5 px-1">
           <ToolbarToggle
@@ -733,7 +690,7 @@ export default function TiptapEditor({
           <ToolbarToggle
             pressed={editor.isActive('blockquote')}
             onPressedChange={() => editor.chain().focus().toggleBlockquote().run()}
-            tooltip="引用"
+            tooltip="块引用"
           >
             <Quote className="size-3.5" />
           </ToolbarToggle>
@@ -828,21 +785,6 @@ export default function TiptapEditor({
 
         <div className="w-px h-4 bg-card-border/60 mx-1" />
 
-        {/* AI 写作 */}
-        <div className="flex items-center gap-0.5 px-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex items-center gap-1 px-2 py-1 rounded-md text-rose-500/70 cursor-default select-none">
-                <Sparkles className="size-3.5" />
-                <span className="text-[10px] font-bold tracking-wider uppercase">AI</span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={5}>
-              选中文字后出现 AI 菜单
-            </TooltipContent>
-          </Tooltip>
-        </div>
-
         <div className="flex-1" />
 
         {/* 历史记录 */}
@@ -862,11 +804,10 @@ export default function TiptapEditor({
             <Redo className="size-3.5" />
           </ToolbarToggle>
         </div>
-      </div>
+      </EditorTools>
 
-      {/* 内容区域 - 语雀风格：标题和正文在同一居中容器内 */}
-      <div className="flex-1 px-6 md:px-10 2xl:px-16 py-8">
-        <div className="max-w-[900px] mx-auto">
+      <div className="flex-1 px-5 md:px-10 2xl:px-16 py-8 md:py-12">
+        <div className="max-w-[760px] mx-auto">
           {/* 头部内容区（标题、摘要等） */}
           {headerContent && (
             <div className="mb-4">
@@ -877,7 +818,6 @@ export default function TiptapEditor({
           {/* 编辑区容器 */}
           <div className="flex-1 relative">
             <EditorContent editor={editor} className="tiptap-editor-content" />
-            <AiWritingMenu editor={editor} />
           </div>
         </div>
       </div>

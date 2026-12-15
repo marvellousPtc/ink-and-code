@@ -13,10 +13,10 @@ export async function generateMetadata({ params }: Props) {
 
   const user = await prisma.user.findUnique({
     where: { username },
-    select: { id: true },
+    select: { id: true, bannedAt: true, profileHidden: true },
   });
 
-  if (!user) {
+  if (!user || user.bannedAt || user.profileHidden) {
     return { title: '用户不存在' };
   }
 
@@ -25,6 +25,8 @@ export async function generateMetadata({ params }: Props) {
       userId: user.id,
       slug,
       published: true,
+      bannedAt: null,
+      deletedByAdmin: false,
     },
     select: { title: true, excerpt: true },
   });
@@ -66,19 +68,18 @@ export default async function UserArticlePage({ params }: Props) {
   if (user.bannedAt || user.profileHidden) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
-        <div className="bg-glow" />
         <div className="text-center max-w-md">
           <div className="w-20 h-20 mx-auto mb-6 rounded-3xl bg-card border border-card-border flex items-center justify-center">
             <span className="text-3xl">🚫</span>
           </div>
           <h1 className="text-2xl font-bold text-foreground mb-2">内容不可用</h1>
           <p className="text-muted mb-6">该用户的内容暂时无法访问</p>
-          <a 
-            href="/" 
+          <Link
+            href="/"
             className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-colors"
           >
             返回首页
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -101,7 +102,6 @@ export default async function UserArticlePage({ params }: Props) {
   if (post.bannedAt || post.deletedByAdmin) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
-        <div className="bg-glow" />
         <div className="text-center max-w-md">
           <div className="w-20 h-20 mx-auto mb-6 rounded-3xl bg-card border border-card-border flex items-center justify-center">
             <span className="text-3xl">📄</span>
@@ -110,11 +110,11 @@ export default async function UserArticlePage({ params }: Props) {
             {post.deletedByAdmin ? '文章已被删除' : '文章暂不可见'}
           </h1>
           <p className="text-muted mb-6">
-            {post.deletedByAdmin 
-              ? (post.adminNote || '该文章因违反社区规定已被删除')
-              : (post.banReason || '该文章因内容问题暂时不可见')}
+            {post.deletedByAdmin
+              ? post.adminNote || '该文章因违反社区规定已被删除'
+              : post.banReason || '该文章因内容问题暂时不可见'}
           </p>
-          <a 
+          <a
             href={`/u/${username}`}
             className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-colors"
           >
@@ -127,10 +127,8 @@ export default async function UserArticlePage({ params }: Props) {
 
   return (
     <div className="min-h-screen">
-      <div className="bg-glow" />
-
       {/* Header */}
-      <header className="pt-24 pb-8 px-4 sm:px-6 border-b border-card-border">
+      <header className="pt-28 pb-8 px-4 sm:px-6 border-b border-card-border">
         <div className="max-w-3xl mx-auto">
           {/* 返回链接 */}
           <Link
@@ -142,7 +140,7 @@ export default async function UserArticlePage({ params }: Props) {
           </Link>
 
           {/* 文章标题 */}
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold text-foreground leading-tight mb-6">
+          <h1 className="text-3xl sm:text-[44px] tracking-tight md:text-5xl font-bold text-foreground leading-tight mb-6">
             {post.title}
           </h1>
 
@@ -154,11 +152,7 @@ export default async function UserArticlePage({ params }: Props) {
               className="flex items-center gap-2 hover:text-foreground transition-colors"
             >
               {user.image ? (
-                <img
-                  src={user.image}
-                  alt={user.name || username}
-                  className="w-6 h-6 rounded-full"
-                />
+                <img src={user.image} alt={user.name || username} className="w-6 h-6 rounded-full" />
               ) : (
                 <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center">
                   <User className="w-3 h-3 text-primary" />
@@ -199,7 +193,7 @@ export default async function UserArticlePage({ params }: Props) {
 
           {/* 摘要 */}
           {post.excerpt && (
-            <p className="mt-6 text-lg text-muted serif italic border-l-4 border-primary/20 pl-4">
+            <p className="mt-6 text-lg text-muted border-l-[3px] border-[var(--marker)] pl-4">
               {post.excerpt}
             </p>
           )}
@@ -220,10 +214,7 @@ export default async function UserArticlePage({ params }: Props) {
         <div className="max-w-3xl mx-auto">
           {/* 作者卡片 */}
           <div className="p-6 rounded-2xl border border-card-border bg-card/30 mb-8">
-            <Link
-              href={`/u/${username}`}
-              className="flex items-center gap-4 group"
-            >
+            <Link href={`/u/${username}`} className="flex items-center gap-4 group">
               {user.image ? (
                 <img
                   src={user.image}

@@ -5,8 +5,7 @@
  * 或通过 <item properties="cover-image"> 标记。
  */
 
-import { Readable } from 'stream';
-import { createUnzip, type Unzip } from 'zlib';
+import { inflateRawSync } from 'node:zlib';
 import { Buffer } from 'buffer';
 
 interface EpubCoverResult {
@@ -167,7 +166,6 @@ function readZipEntriesSync(zipBuffer: Buffer): Map<string, Buffer> {
 
     const compressionMethod = zipBuffer.readUInt16LE(offset + 10);
     const compressedSize = zipBuffer.readUInt32LE(offset + 20);
-    const uncompressedSize = zipBuffer.readUInt32LE(offset + 24);
     const fileNameLen = zipBuffer.readUInt16LE(offset + 28);
     const extraLen = zipBuffer.readUInt16LE(offset + 30);
     const commentLen = zipBuffer.readUInt16LE(offset + 32);
@@ -193,7 +191,6 @@ function readZipEntriesSync(zipBuffer: Buffer): Map<string, Buffer> {
           } else if (compressionMethod === 8) {
             // Deflate
             try {
-              const { inflateRawSync } = require('zlib');
               const decompressed = inflateRawSync(compressedData);
               entries.set(fileName, decompressed);
             } catch {

@@ -1,6 +1,16 @@
 'use client';
 
-import { Key, Plus, Trash2, Copy, CheckCircle2, Loader2, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import {
+  Key,
+  Plus,
+  Trash2,
+  Copy,
+  CheckCircle2,
+  Loader2,
+  ChevronDown,
+  ChevronUp,
+  AlertCircle,
+} from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 
 interface ApiToken {
@@ -13,7 +23,9 @@ interface ApiToken {
   token?: string; // 只在创建时返回
 }
 
+import { useConfirm } from '@/app/components/ConfirmDialog';
 export function ApiTokenSection() {
+  const confirm = useConfirm();
   const [isExpanded, setIsExpanded] = useState(false);
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [loading, setLoading] = useState(false);
@@ -70,12 +82,15 @@ export function ApiTokenSection() {
       // 显示新创建的 Token（只显示一次）
       setNewToken(data.data.token);
       setNewTokenName('');
-      
+
       // 添加到列表（不包含完整 token）
-      setTokens(prev => [{
-        ...data.data,
-        token: undefined,
-      }, ...prev]);
+      setTokens((prev) => [
+        {
+          ...data.data,
+          token: undefined,
+        },
+        ...prev,
+      ]);
     } catch (err) {
       setError('创建失败，请重试');
       console.error(err);
@@ -85,7 +100,14 @@ export function ApiTokenSection() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('确定要删除这个 Token 吗？删除后使用此 Token 的服务将无法访问。')) {
+    if (
+      !(await confirm({
+        title: '删除这个 Token？',
+        description: '使用此 Token 的服务将失去访问权限。',
+        variant: 'destructive',
+        confirmText: '删除 Token',
+      }))
+    ) {
       return;
     }
 
@@ -103,7 +125,7 @@ export function ApiTokenSection() {
         return;
       }
 
-      setTokens(prev => prev.filter(t => t.id !== id));
+      setTokens((prev) => prev.filter((t) => t.id !== id));
     } catch (err) {
       setError('删除失败，请重试');
       console.error(err);
@@ -140,14 +162,14 @@ export function ApiTokenSection() {
   };
 
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
+    <div className="inkPanel overflow-hidden">
       <div
-        className="p-4 border-b border-card-border/50 bg-card/50 flex items-center justify-between cursor-pointer hover:bg-card/80 transition-colors"
+        className="px-6 py-5 border-b border-card-border bg-card flex items-center justify-between cursor-pointer hover:bg-card/80 transition-colors"
         onClick={() => setIsExpanded(!isExpanded)}
       >
         <div className="flex items-center gap-2">
-          <Key className="w-4 h-4 text-blue-500" />
-          <h2 className="text-sm font-semibold text-foreground">API Token</h2>
+          <Key className="w-4 h-4 text-primary" />
+          <h2 className="text-base font-semibold text-foreground">API Token</h2>
           <span className="text-xs text-muted">（外部服务认证）</span>
         </div>
         <div className="flex items-center gap-2">
@@ -156,14 +178,19 @@ export function ApiTokenSection() {
               {tokens.length} 个
             </span>
           )}
-          {isExpanded ? <ChevronUp className="w-4 h-4 text-muted" /> : <ChevronDown className="w-4 h-4 text-muted" />}
+          {isExpanded ? (
+            <ChevronUp className="w-4 h-4 text-muted" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-muted" />
+          )}
         </div>
       </div>
 
       {isExpanded && (
         <div className="p-4 space-y-4 animate-in slide-in-from-top-2 duration-200">
           <p className="text-xs text-muted">
-            API Token 用于外部服务（如 GitHub Actions）访问你的博客 API。Token 只在创建时显示一次，请妥善保管。
+            API Token 用于外部服务（如 GitHub Actions）访问你的博客 API。Token
+            只在创建时显示一次，请妥善保管。
           </p>
 
           {/* 新创建的 Token 提示 */}
@@ -190,8 +217,7 @@ export function ApiTokenSection() {
                 </button>
               </div>
               <p className="text-xs text-orange-500 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" />
-                此 Token 只显示一次，关闭后将无法再次查看
+                <AlertCircle className="w-3 h-3" />此 Token 只显示一次，关闭后将无法再次查看
               </p>
               <button
                 onClick={() => setNewToken(null)}
@@ -215,13 +241,9 @@ export function ApiTokenSection() {
             <button
               onClick={handleCreate}
               disabled={creating}
-              className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
             >
-              {creating ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
+              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               创建
             </button>
           </div>
@@ -239,9 +261,7 @@ export function ApiTokenSection() {
               <Loader2 className="w-6 h-6 animate-spin text-muted" />
             </div>
           ) : tokens.length === 0 ? (
-            <div className="text-center py-8 text-muted text-sm">
-              还没有创建任何 Token
-            </div>
+            <div className="text-center py-8 text-muted text-sm">还没有创建任何 Token</div>
           ) : (
             <div className="space-y-2">
               {tokens.map((token) => (
@@ -251,21 +271,19 @@ export function ApiTokenSection() {
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm text-foreground truncate">
-                        {token.name}
-                      </span>
+                      <span className="font-medium text-sm text-foreground truncate">{token.name}</span>
                       <code className="text-xs text-muted bg-card px-1.5 py-0.5 rounded">
                         {token.tokenPrefix}
                       </code>
                     </div>
                     <div className="flex items-center gap-3 mt-1 text-xs text-muted">
                       <span>创建于 {formatDate(token.createdAt)}</span>
-                      {token.lastUsedAt && (
-                        <span>最后使用 {formatDate(token.lastUsedAt)}</span>
-                      )}
+                      {token.lastUsedAt && <span>最后使用 {formatDate(token.lastUsedAt)}</span>}
                       {token.expiresAt && (
                         <span className={new Date(token.expiresAt) < new Date() ? 'text-red-500' : ''}>
-                          {new Date(token.expiresAt) < new Date() ? '已过期' : `${formatDate(token.expiresAt)} 过期`}
+                          {new Date(token.expiresAt) < new Date()
+                            ? '已过期'
+                            : `${formatDate(token.expiresAt)} 过期`}
                         </span>
                       )}
                     </div>

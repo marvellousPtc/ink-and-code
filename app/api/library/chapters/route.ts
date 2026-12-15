@@ -1,5 +1,6 @@
+import { visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
-import { success, ApiError } from '@/lib/api-response';
+import { getCurrentUserId, success, ApiError } from '@/lib/api-response';
 
 /**
  * GET /api/library/chapters?bookId=xxx&from=3&to=7
@@ -35,8 +36,9 @@ export async function GET(request: Request) {
     const clampedTo = Math.min(to, from + maxRange - 1);
 
     // 验证书籍存在
+    const userId = await getCurrentUserId();
     const book = await prisma.book.findUnique({
-      where: { id: bookId },
+      where: { id: bookId, isPrivate: false, AND: visibleBooks(userId) },
       select: { id: true, parsedAt: true },
     });
 

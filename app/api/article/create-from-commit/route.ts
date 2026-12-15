@@ -110,7 +110,7 @@ export async function POST(request: Request) {
         content,
         excerpt: data.excerpt || generateExcerpt(markdownContent),
         tags: data.tags || [],
-        published: data.published ?? false,
+        published: false,
         categoryId,
         userId: userId!,
       },

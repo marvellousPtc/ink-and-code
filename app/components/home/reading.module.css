@@ -1,0 +1,350 @@
+.reading {
+  scroll-margin-top: 76px;
+  background:
+    radial-gradient(ellipse at 71% 61%, #e0e3e9, transparent 54%), linear-gradient(180deg, #fbfbfc, #f1f3f6);
+}
+.wrap {
+  width: min(86%, 1140px);
+  margin: auto;
+  display: grid;
+  grid-template-columns: 0.92fr 1.58fr;
+  align-items: center;
+  gap: 4%;
+  padding: clamp(44px, 6vw, 92px) 0 clamp(74px, 8vw, 130px);
+}
+.label,
+.copy a,
+.controls,
+.switch,
+.flip,
+.controls button,
+.bar,
+.page div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.label {
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+}
+.copy h2 {
+  font-weight: 700;
+  font-size: clamp(40px, 4.25vw, 66px);
+  line-height: 1.18;
+  letter-spacing: -0.055em;
+  margin: 20px 0;
+}
+.copy h2 span {
+  color: #dda321;
+}
+.copy p {
+  font-size: clamp(15px, 1.3vw, 19px);
+  color: #555960;
+}
+.copy a {
+  background: #161719;
+  border-radius: 11px;
+  color: white;
+  padding: 14px 23px;
+  width: fit-content;
+  margin: 34px 0 15px;
+  transition: transform 0.2s;
+}
+.copy a:hover {
+  transform: translateY(-2px);
+}
+.formats {
+  font-size: 13px;
+  color: #60646b;
+}
+.demo {
+  min-width: 0;
+}
+.devices {
+  position: relative;
+  text-align: left;
+  aspect-ratio: 1.56;
+  container-type: inline-size;
+  user-select: none;
+}
+.laptop,
+.handheld {
+  position: absolute;
+  background: #1d1e20;
+  border: 1px solid #85878b;
+  box-shadow:
+    0 2.7cqw 4.6cqw -2.1cqw #13151850,
+    inset 0 0 0 2px #38393b;
+  overflow: visible;
+}
+.laptop {
+  width: 84%;
+  height: 88%;
+  left: 4%;
+  top: 0;
+  border-radius: 2.8cqw 2.8cqw 0 0;
+  padding: 1.65cqw;
+}
+.laptop:after {
+  content: '';
+  position: absolute;
+  inset: 100% -5% auto;
+  height: 2.4cqw;
+  background: linear-gradient(#eaebed, #b0b2b6 78%, #6a6c70);
+  border-radius: 0 0 2cqw 2cqw;
+}
+.handheld {
+  width: 26%;
+  height: 82%;
+  bottom: 0;
+  right: 3%;
+  padding: 1.1cqw;
+  border-radius: 4.4cqw;
+  transition:
+    width 0.46s cubic-bezier(0.16, 0.72, 0.24, 1),
+    height 0.46s,
+    border-radius 0.46s;
+}
+.handheld[data-tablet='true'] {
+  width: 44%;
+  height: 90%;
+  border-radius: 2.6cqw;
+  padding: 1.5cqw;
+}
+.devices:has(.handheld[data-tablet='true']) .laptop :is(.picture, .page) {
+  margin-left: 6cqw;
+}
+.devices:has(.handheld[data-tablet='true']) .laptop .bar {
+  padding-right: 38cqw;
+}
+.handheld[data-tablet='true'] .picture {
+  height: 37%;
+}
+.handheld[data-tablet='true'] .page {
+  margin: 1.5cqw 3cqw;
+  font-size: 2.6cqw;
+}
+.handheld[data-tablet='true'] .page div {
+  font-size: 2.1cqw;
+}
+.screen {
+  height: 100%;
+  background: #fff;
+  border-radius: 1.4cqw;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.handheld[data-tablet='false'] .screen {
+  border-radius: 3.3cqw;
+}
+.bar {
+  justify-content: center;
+  gap: 1.1cqw;
+  font-size: 1.9cqw;
+  font-weight: 500;
+  padding: 2cqw 3cqw;
+  border-bottom: 1px solid #eee;
+}
+.bar b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.bar svg,
+.page svg {
+  width: 2.2cqw;
+  height: 2.2cqw;
+}
+.handheld .bar {
+  font-size: 1.55cqw;
+  padding: 2.3cqw 1.7cqw;
+  gap: 0.6cqw;
+  white-space: nowrap;
+}
+.handheld .bar svg {
+  display: none;
+}
+.picture {
+  margin: 3cqw 11cqw;
+  background: url(/landing/attention.webp) 60% center / cover;
+  height: 31%;
+  border-radius: 1cqw;
+}
+.handheld .picture {
+  margin: 1.9cqw;
+  height: 28%;
+}
+.page {
+  margin: 0 11cqw;
+  font-weight: 600;
+  font-size: 2.6cqw;
+  line-height: 1.75;
+  animation: enter 0.4s ease both;
+}
+.page mark {
+  padding: 0.28cqw 0.4cqw;
+  background: #ffe399;
+  color: #191a1d;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.page i {
+  display: block;
+  background: #eeeff1;
+  border-radius: 1cqw;
+  width: 82%;
+  height: 0.9cqw;
+  margin: 1.75cqw 0;
+}
+.page i + i {
+  width: 60%;
+}
+.page div {
+  width: fit-content;
+  font-size: 1.98cqw;
+  font-weight: 400;
+  color: #56585b;
+  gap: 0.7cqw;
+}
+.page div svg {
+  color: #936300;
+}
+.handheld .page {
+  margin: 0 1.9cqw;
+  font-size: 2.1cqw;
+}
+.handheld .page div {
+  font-size: 1.75cqw;
+}
+.screen > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 0.85cqw;
+  background: #f4bd33;
+  transition: width 0.4s;
+}
+.controls {
+  justify-content: center;
+  gap: clamp(12px, 2vw, 38px);
+  margin: 28px auto 0;
+}
+.switch,
+.flip {
+  border-radius: 30px;
+  background: #ffffffb0;
+  padding: 4px;
+  border: 1px solid #0000000d;
+  gap: 0;
+}
+.controls button {
+  border-radius: 30px;
+  justify-content: center;
+  height: 34px;
+  color: #33363a;
+  gap: 5px;
+  font-size: 14px;
+  transition: background 0.2s;
+}
+.switch button {
+  padding-inline: 14px;
+}
+.controls button:hover {
+  background: #ebecef;
+}
+.switch button[aria-pressed='true'] {
+  background: #191a1c;
+  color: white;
+}
+.flip button {
+  width: 34px;
+}
+.flip button:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+.flip output {
+  min-width: 46px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@media (max-width: 850px) {
+  .wrap {
+    grid-template-columns: 1fr;
+    width: min(93%, 580px);
+    gap: 34px;
+    text-align: center;
+  }
+  .copy h2 {
+    font-size: clamp(34px, 7vw, 46px);
+    margin: 12px 0;
+  }
+  .copy br {
+    display: none;
+  }
+  .copy a {
+    margin: 20px auto 10px;
+    padding: 12px 19px;
+    font-size: 14px;
+  }
+  .label {
+    justify-content: center;
+    font-size: 15px;
+  }
+  .controls {
+    margin-top: 20px;
+  }
+}
+@media (max-width: 490px) {
+  .copy br {
+    display: block;
+  }
+  .copy h2 {
+    font-size: 42px;
+  }
+  .reading {
+    scroll-margin-top: 62px;
+  }
+  .switch button {
+    padding: 0 10px;
+  }
+  .controls {
+    gap: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .switch button {
+    padding: 0 7px;
+  }
+  .controls button {
+    font-size: 13px;
+  }
+  .flip output {
+    min-width: 39px;
+  }
+}
+.page div span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.page div {
+  max-width: 100%;
+}
+.page mark {
+  overflow-wrap: anywhere;
+}

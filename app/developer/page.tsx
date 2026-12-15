@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import Link from 'next/link';
 import {
   Users,
   FileText,
@@ -22,7 +21,6 @@ import {
   ChevronRight,
   AlertTriangle,
   Loader2,
-  ExternalLink,
 } from 'lucide-react';
 
 interface User {
@@ -465,17 +463,16 @@ function DeveloperPageContent() {
   }
 
   return (
-    <div className="min-h-screen bg-background pt-16 sm:pt-20">
+    <div className="min-h-screen bg-background pt-16">
       {/* Header */}
-      <header className="bg-card border-b border-card-border sticky top-16 sm:top-20 z-40">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <header className="bg-background/95 backdrop-blur-xl border-b border-card-border sticky top-16 z-40">
+        <div className="max-w-7xl mx-auto px-4 pt-8 pb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center">
+            <div className="w-10 h-10 bg-[var(--tint)] rounded-xl flex items-center justify-center">
               <Shield className="w-5 h-5 text-primary" />
             </div>
             <div>
-              <h1 className="font-bold text-lg">开发者后台</h1>
-              <p className="text-xs text-muted">管理用户和内容</p>
+              <h1 className="inkHeading">管理后台</h1>
             </div>
           </div>
           
@@ -514,7 +511,7 @@ function DeveloperPageContent() {
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'users'
-                ? 'border-primary text-primary'
+                ? 'border-[var(--marker)] text-foreground'
                 : 'border-transparent text-muted hover:text-foreground'
             }`}
           >
@@ -525,7 +522,7 @@ function DeveloperPageContent() {
             onClick={() => setActiveTab('posts')}
             className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'posts'
-                ? 'border-primary text-primary'
+                ? 'border-[var(--marker)] text-foreground'
                 : 'border-transparent text-muted hover:text-foreground'
             }`}
           >
@@ -537,7 +534,7 @@ function DeveloperPageContent() {
 
       {/* Success Message */}
       {successMsg && (
-        <div className="max-w-7xl mx-auto px-4 py-4">
+        <div className="max-w-7xl mx-auto px-4 pt-8 pb-5">
           <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-xl text-green-600 flex items-center gap-2">
             <Check className="w-5 h-5" />
             {successMsg}
@@ -548,7 +545,7 @@ function DeveloperPageContent() {
 
       {/* Error Message */}
       {error && (
-        <div className="max-w-7xl mx-auto px-4 py-4">
+        <div className="max-w-7xl mx-auto px-4 pt-8 pb-5">
           <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-500 flex items-center gap-2">
             <AlertTriangle className="w-5 h-5" />
             {error}
@@ -606,16 +603,7 @@ function DeveloperPageContent() {
                       )}
                     </div>
                     <div className="text-sm text-muted mb-1">{user.email}</div>
-                    {user.username && (
-                      <Link 
-                        href={`/u/${user.username}`}
-                        target="_blank"
-                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline mb-2"
-                      >
-                        <span>/u/{user.username}</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </Link>
-                    )}
+                    {user.username && <span className="text-xs text-muted">@{user.username}</span>}
                     <div className="flex items-center gap-4 text-xs text-muted">
                       <span>文章: {user.postCount}</span>
                       <span>粉丝: {user.followerCount}</span>
@@ -758,7 +746,7 @@ function DeveloperPageContent() {
                 className="px-3 py-1.5 bg-background border border-card-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">全部状态</option>
-                <option value="published">已发布</option>
+                <option value="published">曾发布</option>
                 <option value="draft">草稿</option>
                 <option value="banned">已禁用</option>
                 <option value="deleted">已删除</option>

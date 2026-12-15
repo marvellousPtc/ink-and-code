@@ -1,3 +1,4 @@
+import { visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, success, ApiError } from '@/lib/api-response';
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
     }
 
     const bookmarks = await prisma.bookmark.findMany({
-      where: { bookId, userId: userId! },
+      where: { bookId, userId: userId!, book: visibleBooks(userId) },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     }
 
     const book = await prisma.book.findUnique({
-      where: { id: data.bookId },
+      where: { id: data.bookId, AND: visibleBooks(userId) },
       select: { id: true },
     });
     if (!book) return ApiError.notFound('书籍不存在');

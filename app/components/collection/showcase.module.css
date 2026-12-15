@@ -1,0 +1,145 @@
+.shelf {
+  scroll-margin-top: 76px;
+  background: var(--card);
+  border-top: 1px solid var(--card-border);
+  isolation: isolate;
+}
+.wrap {
+  width: min(84%, 1190px);
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: clamp(26px, 4vw, 70px);
+  min-height: 222px;
+  padding: 24px 0;
+}
+.copy {
+  flex: 1;
+}
+.copy h2 {
+  font: 650 clamp(26px, 2.45vw, 36px)/1.4 var(--font-serif);
+  letter-spacing: 0.03em;
+}
+.copy p {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: clamp(14px, 1.19vw, 17px);
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+.art {
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(210px, 22vw, 308px);
+  min-height: 186px;
+}
+.art:before {
+  content: '';
+  position: absolute;
+  inset: -5% -3%;
+  background: radial-gradient(ellipse, var(--tint), transparent 70%);
+  z-index: -1;
+}
+.art > div {
+  grid-area: 1/1;
+  width: clamp(92px, 8vw, 115px);
+  transform-origin: bottom center;
+  transition: transform 0.5s var(--ease);
+}
+.art > div:first-child {
+  transform: translate(-43%, 4%) rotate(-14deg);
+}
+.art > div:nth-child(2) {
+  transform: translate(43%, 3%) rotate(14deg);
+}
+.art > div:last-child {
+  transform: translateY(-4%) rotate(-3deg);
+}
+.art:is(:hover, :focus-visible) > div:first-child {
+  transform: translate(-53%, 4%) rotate(-19deg);
+}
+.art:is(:hover, :focus-visible) > div:nth-child(2) {
+  transform: translate(53%, 3%) rotate(19deg);
+}
+.art:is(:hover, :focus-visible) > div:last-child {
+  transform: translateY(-12%);
+}
+.actions,
+.try {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex: none;
+}
+.try {
+  font-size: 15px;
+  color: var(--bronze);
+  gap: 5px;
+}
+.try:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+@media (min-width: 1101px) and (max-height: 780px) {
+  .wrap {
+    min-height: 190px;
+    padding-block: 14px;
+  }
+  .art {
+    min-height: 162px;
+  }
+  .art > div {
+    width: 96px;
+  }
+  .copy p {
+    margin-top: 7px;
+  }
+}
+@media (max-width: 1100px) {
+  .wrap {
+    width: 89%;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 15px 35px;
+    min-height: 215px;
+    padding: 22px 0;
+  }
+  .art {
+    grid-row: span 2;
+  }
+  .copy {
+    align-self: end;
+  }
+  .actions {
+    align-self: start;
+  }
+}
+@media (max-width: 660px) {
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 17px;
+    padding: 26px 0 34px;
+  }
+  .copy,
+  .actions {
+    align-self: center;
+    text-align: center;
+  }
+  .copy p {
+    font-size: 14px;
+    margin-top: 7px;
+  }
+  .art {
+    min-height: 142px;
+    width: 200px;
+  }
+  .art > div {
+    width: 85px;
+  }
+  .actions {
+    gap: 26px;
+  }
+}

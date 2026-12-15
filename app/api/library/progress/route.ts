@@ -1,3 +1,5 @@
+import { logReading } from "@/lib/journal-store";
+import { visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, success, ApiError } from '@/lib/api-response';
 
@@ -20,6 +22,7 @@ export async function GET(request: Request) {
     const progress = await prisma.readingProgress.findUnique({
       where: {
         userId_bookId: { userId: userId!, bookId },
+        book: visibleBooks(userId),
       },
     });
 
@@ -34,7 +37,7 @@ export async function GET(request: Request) {
  * POST /api/library/progress
  * 保存阅读进度（upsert）
  * 
- * 每个用户有独立的阅读进度，不要求是书籍拥有者。
+ * 仅允许读写当前账号自己书架上的进度。
  * 
  * Body: {
  *   bookId: string;
@@ -49,15 +52,16 @@ export async function POST(request: Request) {
     if (authError) return authError;
 
     const data = await request.json();
+    if (data.owner !== undefined && data.owner !== userId) return ApiError.badRequest("登录信息已变化，请刷新页面");
     const { bookId, currentLocation, percentage, readTimeDelta, pageNumber, settingsFingerprint } = data;
 
     if (!bookId) {
       return ApiError.badRequest('缺少 bookId');
     }
 
-    // 验证书籍存在（不验证所有权，任何登录用户都可以保存进度）
+    // 验证书籍存在及当前账号的访问权限
     const book = await prisma.book.findUnique({
-      where: { id: bookId },
+      where: { id: bookId, AND: visibleBooks(userId) },
       select: { id: true },
     });
     if (!book) {
@@ -81,7 +85,7 @@ export async function POST(request: Request) {
       update: {
         ...(currentLocation !== undefined && { currentLocation }),
         ...(percentage !== undefined && { percentage }),
-        lastReadAt: new Date(),
+        ...((currentLocation !== undefined || percentage !== undefined) && { lastReadAt: new Date() }),
         ...(readTimeDelta && {
           totalReadTime: { increment: readTimeDelta },
         }),
@@ -90,6 +94,7 @@ export async function POST(request: Request) {
       },
     });
 
+    if (percentage !== undefined || readTimeDelta > 0) await logReading(prisma,userId!,bookId);
     return success(progress);
   } catch (error) {
     console.error('Failed to save progress:', error);

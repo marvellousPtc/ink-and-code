@@ -29,7 +29,7 @@ export default function Giscus() {
     scriptElement.setAttribute('data-lang', 'zh-CN');
 
     ref.current.appendChild(scriptElement);
-  }, []);
+  }, [resolvedTheme]);
 
   // 主题切换时更新 Giscus 主题
   useEffect(() => {
@@ -51,7 +51,7 @@ export default function Giscus() {
   return (
     <section className="mt-16 pt-8 border-t border-card-border">
       <h2 className="text-lg font-bold mb-8 flex items-center gap-3">
-        <span className="text-2xl">💬</span>
+        <span className="w-2 h-2 rounded-full bg-[var(--marker)]" />
         评论
       </h2>
       <div ref={ref} />

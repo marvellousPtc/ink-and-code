@@ -1,3 +1,4 @@
+import { libraryPermissions } from '@/lib/library-permissions';
 import { NextResponse } from 'next/server';
 import OSS from 'ali-oss';
 import { prisma } from '@/lib/prisma';
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   try {
     const { userId, error: authError } = await requireAuth();
     if (authError) return authError;
+    if (!(await libraryPermissions(userId)).canUpload) return ApiError.forbidden('仅管理员可管理书架资料');
 
     const body = await request.json();
     const { objectName, filename, fileUrl, format, fileSize, title, author } = body as {

@@ -26,7 +26,7 @@ interface NotePopoverProps {
   /** 更新高亮（颜色/笔记） */
   onUpdate: (id: string, data: { color?: string; note?: string }) => void;
   /** 删除高亮 */
-  onDelete: (id: string) => void;
+  onDelete: (id: string) => Promise<boolean> | undefined;
   /** 关闭弹窗 */
   onClose: () => void;
 }
@@ -55,9 +55,8 @@ export default function NotePopover({
     onClose();
   }, [highlightId, currentColor, color, noteText, note, onUpdate, onClose]);
 
-  const handleDelete = useCallback(() => {
-    onDelete(highlightId);
-    onClose();
+  const handleDelete = useCallback(async () => {
+    if (await onDelete(highlightId)) onClose();
   }, [highlightId, onDelete, onClose]);
 
   const handleColorChange = useCallback((c: string) => {
@@ -123,7 +122,7 @@ export default function NotePopover({
           ))}
         </div>
         <div className="hl-popover-actions">
-          <button className="hl-popover-delete" onClick={handleDelete}>删除</button>
+          <button className="hl-popover-delete" aria-label="删除划线" onClick={handleDelete}>删除</button>
           <button className="hl-popover-save" onClick={handleSave}>保存</button>
         </div>
       </div>

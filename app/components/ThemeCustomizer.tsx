@@ -1,5 +1,5 @@
 /*
- * :file description: 
+ * :file description:
  * :name: /ink-and-code/app/components/ThemeCustomizer.tsx
  * :author: PTC
  * :copyright: (c) 2026, Tungee
@@ -9,7 +9,7 @@
  */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Palette, RotateCcw, Sun, Moon, Monitor, ChevronDown, Check } from 'lucide-react';
 import { HexColorPicker, HexColorInput } from 'react-colorful';
@@ -25,7 +25,7 @@ const PRESETS: Array<{
 }> = [
   {
     id: 'default',
-    name: '经典',
+    name: '墨蓝',
     icon: '✨',
     colors: { dark: {}, light: {} },
   },
@@ -207,36 +207,31 @@ const COLOR_CONFIG = [
 
 export default function ThemeCustomizer() {
   const {
-    theme, resolvedTheme, setTheme, mounted,
-    preset, colorOverrides, applyPreset, setCustomColor, resetColors,
-    isCustomizerOpen, setCustomizerOpen,
+    theme,
+    resolvedTheme,
+    setTheme,
+    mounted,
+    preset,
+    colorOverrides,
+    applyPreset,
+    setCustomColor,
+    resetColors,
+    isCustomizerOpen,
+    setCustomizerOpen,
   } = useTheme();
 
   const [expandedColor, setExpandedColor] = useState<string | null>(null);
 
-  // ESC 关闭面板
+  const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCustomizerOpen(false);
-    };
-    if (isCustomizerOpen) {
-      document.addEventListener('keydown', handler);
-    }
-    return () => document.removeEventListener('keydown', handler);
-  }, [isCustomizerOpen, setCustomizerOpen]);
-
-  // 打开面板时禁止 body 滚动
-  useEffect(() => {
-    if (isCustomizerOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [isCustomizerOpen]);
+    const dialog = panel.current;
+    if (!isCustomizerOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [mounted, isCustomizerOpen]);
 
   if (!mounted) {
-    return <div className="w-10 h-10 rounded-full border border-card-border bg-card" />;
+    return <span aria-hidden="true" className="w-[39px] h-[39px]" />;
   }
 
   const currentColors = colorOverrides[resolvedTheme] || {};
@@ -247,7 +242,7 @@ export default function ThemeCustomizer() {
     return getComputedStyle(document.documentElement).getPropertyValue(key).trim();
   };
 
-  const handlePresetSelect = (p: typeof PRESETS[number]) => {
+  const handlePresetSelect = (p: (typeof PRESETS)[number]) => {
     applyPreset(p.id, p.colors);
     setExpandedColor(null);
   };
@@ -258,21 +253,19 @@ export default function ThemeCustomizer() {
 
   // 遮罩层 + 面板通过 portal 渲染到 body，避免被 header 的 backdrop-filter 创建的层叠上下文限制
   const panelContent = (
-    <>
-      {/* 遮罩层 */}
-      <div
-        className={`fixed inset-0 bg-black/40 backdrop-blur-sm z-[199] transition-opacity duration-300 ${
-          isCustomizerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
-        onClick={() => setCustomizerOpen(false)}
-      />
-
-      {/* 定制面板 */}
-      <div
-        className={`fixed right-0 top-0 bottom-0 w-full sm:w-[380px] bg-background border-l border-card-border z-[200] transform transition-transform duration-300 ease-out overflow-y-auto scrollbar-hide ${
-          isCustomizerOpen ? 'translate-x-0' : 'translate-x-full'
-        }`}
-      >
+    <dialog
+      ref={panel}
+      aria-label="界面外观"
+      className="appearancePanel"
+      onCancel={(e) => {
+        e.preventDefault();
+        setCustomizerOpen(false);
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setCustomizerOpen(false);
+      }}
+    >
+      <div>
         {/* 面板头部 */}
         <div className="sticky top-0 bg-background/90 backdrop-blur-xl z-10 px-6 py-5 border-b border-card-border">
           <div className="flex items-center justify-between">
@@ -281,11 +274,11 @@ export default function ThemeCustomizer() {
                 <Palette className="w-4.5 h-4.5 text-primary" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-foreground">主题定制</h3>
-                <p className="text-[10px] text-muted mt-0.5">打造你的专属风格</p>
+                <h3 className="text-sm font-bold text-foreground">界面外观</h3>
               </div>
             </div>
             <button
+              aria-label="关闭外观设置"
               onClick={() => setCustomizerOpen(false)}
               className="p-2 rounded-lg hover:bg-card transition-colors cursor-pointer"
             >
@@ -297,17 +290,18 @@ export default function ThemeCustomizer() {
         <div className="px-6 py-6 space-y-8">
           {/* ========== 外观模式 ========== */}
           <section>
-            <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted/80 mb-3 block">
+            <label className="text-xs font-bold uppercase tracking-normal text-muted/80 mb-3 block">
               外观模式
             </label>
             <div className="grid grid-cols-3 gap-2">
-              {([
+              {[
                 { value: 'light' as const, label: '浅色', icon: Sun },
                 { value: 'dark' as const, label: '深色', icon: Moon },
                 { value: 'system' as const, label: '系统', icon: Monitor },
-              ]).map(({ value, label, icon: Icon }) => (
+              ].map(({ value, label, icon: Icon }) => (
                 <button
                   key={value}
+                  aria-pressed={theme === value}
                   onClick={() => setTheme(value)}
                   className={`flex flex-col items-center gap-2 p-3 rounded-xl border transition-all duration-200 cursor-pointer ${
                     theme === value
@@ -316,7 +310,7 @@ export default function ThemeCustomizer() {
                   }`}
                 >
                   <Icon className="w-4 h-4" />
-                  <span className="text-[10px] font-bold">{label}</span>
+                  <span className="text-xs font-bold">{label}</span>
                 </button>
               ))}
             </div>
@@ -324,21 +318,26 @@ export default function ThemeCustomizer() {
 
           {/* ========== 预设主题 ========== */}
           <section>
-            <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted/80 mb-3 block">
+            <label className="text-xs font-bold uppercase tracking-normal text-muted/80 mb-3 block">
               预设主题
             </label>
             <div className="grid grid-cols-4 gap-2">
               {PRESETS.map((p) => {
                 const isActive = preset === p.id;
                 const previewColors = p.colors[resolvedTheme];
-                const previewPrimary = previewColors['--primary'] || (resolvedTheme === 'dark' ? '#d4a373' : '#b8860b');
-                const previewBg = previewColors['--background'] || (resolvedTheme === 'dark' ? '#0c0c0c' : '#fafafa');
-                const previewCard = previewColors['--card'] || (resolvedTheme === 'dark' ? '#161616' : '#ffffff');
-                const previewBorder = previewColors['--card-border'] || (resolvedTheme === 'dark' ? '#2a2a2a' : '#e5e5e5');
+                const previewPrimary =
+                  previewColors['--primary'] || (resolvedTheme === 'dark' ? '#f1cb86' : '#192634');
+                const previewBg =
+                  previewColors['--background'] || (resolvedTheme === 'dark' ? '#121b26' : '#faf8f3');
+                const previewCard =
+                  previewColors['--card'] || (resolvedTheme === 'dark' ? '#161616' : '#ffffff');
+                const previewBorder =
+                  previewColors['--card-border'] || (resolvedTheme === 'dark' ? '#2a2a2a' : '#e4e6ea');
 
                 return (
                   <button
                     key={p.id}
+                    aria-pressed={isActive}
                     onClick={() => handlePresetSelect(p)}
                     className={`group relative flex flex-col items-center gap-1.5 p-2.5 rounded-xl border transition-all duration-200 cursor-pointer ${
                       isActive
@@ -372,7 +371,7 @@ export default function ThemeCustomizer() {
                         <Check className="w-2.5 h-2.5 text-primary-foreground" />
                       </div>
                     )}
-                    <span className="text-[9px] font-medium text-muted group-hover:text-foreground transition-colors leading-none">
+                    <span className="text-xs font-medium text-muted group-hover:text-foreground transition-colors leading-none">
                       {p.icon} {p.name}
                     </span>
                   </button>
@@ -384,20 +383,21 @@ export default function ThemeCustomizer() {
           {/* ========== 自定义颜色 ========== */}
           <section>
             <div className="flex items-center justify-between mb-3">
-              <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted/80">
-                自定义颜色
-              </label>
-              <span className="text-[9px] text-muted/50 bg-card/80 px-2 py-0.5 rounded-full border border-card-border/50">
+              <label className="text-xs font-bold uppercase tracking-normal text-muted/80">自定义颜色</label>
+              <span className="text-xs text-muted/50 bg-card/80 px-2 py-0.5 rounded-full border border-card-border/50">
                 {resolvedTheme === 'dark' ? '深色模式' : '浅色模式'}
               </span>
             </div>
             <div className="space-y-1.5">
-              {COLOR_CONFIG.map(({ key, label, desc }) => {
+              {COLOR_CONFIG.map(({ key, label }) => {
                 const color = getEffectiveColor(key);
                 const isExpanded = expandedColor === key;
 
                 return (
-                  <div key={key} className="border border-card-border/60 rounded-xl overflow-hidden transition-colors hover:border-card-border">
+                  <div
+                    key={key}
+                    className="border border-card-border/60 rounded-xl overflow-hidden transition-colors hover:border-card-border"
+                  >
                     <button
                       onClick={() => setExpandedColor(isExpanded ? null : key)}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-card/30 transition-colors cursor-pointer"
@@ -408,9 +408,8 @@ export default function ThemeCustomizer() {
                       />
                       <div className="flex-1 text-left min-w-0">
                         <div className="text-xs font-semibold text-foreground">{label}</div>
-                        <div className="text-[10px] text-muted/70 truncate">{desc}</div>
                       </div>
-                      <span className="text-[10px] text-muted/60 font-mono shrink-0">{color}</span>
+                      <span className="text-xs text-muted/60 font-mono shrink-0">{color}</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 text-muted/40 shrink-0 transition-transform duration-200 ${
                           isExpanded ? 'rotate-180' : ''
@@ -420,16 +419,15 @@ export default function ThemeCustomizer() {
 
                     {/* 展开的颜色选择器 */}
                     <div
+                      inert={!isExpanded}
+                      aria-hidden={!isExpanded}
                       className={`transition-all duration-300 ease-out overflow-hidden ${
                         isExpanded ? 'max-h-[300px] opacity-100' : 'max-h-0 opacity-0'
                       }`}
                     >
                       <div className="px-4 pb-4 space-y-3">
                         <div className="theme-color-picker">
-                          <HexColorPicker
-                            color={color}
-                            onChange={(val) => handleColorChange(key, val)}
-                          />
+                          <HexColorPicker color={color} onChange={(val) => handleColorChange(key, val)} />
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs text-muted font-mono">#</span>
@@ -474,12 +472,10 @@ export default function ThemeCustomizer() {
           )}
 
           {/* 底部提示 */}
-          <p className="text-[10px] text-muted/40 text-center leading-relaxed pb-4">
-            自定义颜色会自动保存到本地<br />深色和浅色模式的颜色独立配置
-          </p>
+          <p className="text-xs text-muted text-center leading-relaxed pb-4">外观设置仅保存在当前浏览器</p>
         </div>
       </div>
-    </>
+    </dialog>
   );
 
   return (
@@ -489,13 +485,15 @@ export default function ThemeCustomizer() {
         onClick={() => setCustomizerOpen(true)}
         className="relative w-10 h-10 rounded-full border border-card-border bg-card hover:border-primary/30 transition-all duration-300 flex items-center justify-center cursor-pointer group"
         aria-label="自定义主题"
+        aria-haspopup="dialog"
+        title="界面外观"
         type="button"
       >
         <Palette className="w-4 h-4 text-muted group-hover:text-primary transition-colors" />
       </button>
 
       {/* Portal: 渲染到 body，避免 header 的 backdrop-filter 层叠上下文问题 */}
-      {mounted && createPortal(panelContent, document.body)}
+      {mounted && isCustomizerOpen && createPortal(panelContent, document.body)}
     </>
   );
 }
@@ -506,10 +504,10 @@ export default function ThemeCustomizer() {
 function getQuickColors(key: string, mode: string): string[] {
   const isDark = mode === 'dark';
   const map: Record<string, string[]> = {
-    '--primary': ['#d4a373', '#5b9cf5', '#4ade80', '#a78bfa', '#f472b6', '#fb923c'],
+    '--primary': ['#f5cc67', '#5b9cf5', '#4ade80', '#a78bfa', '#f472b6', '#fb923c'],
     '--background': isDark
       ? ['#0c0c0c', '#0a0f1a', '#080f0b', '#0c0a14', '#111111', '#080812']
-      : ['#fafafa', '#f4f8fc', '#f4faf5', '#f8f5ff', '#ffffff', '#f0f2ff'],
+      : ['#f9fafb', '#f4f8fc', '#f4faf5', '#f8f5ff', '#ffffff', '#f0f2ff'],
     '--foreground': isDark
       ? ['#f0f0f0', '#e4eaf4', '#e0f0e4', '#e8e2f5', '#eeeeee', '#e0f0ff']
       : ['#1a1a1a', '#1a2a3a', '#1a2e1e', '#2a1a3e', '#111111', '#1a1a2e'],
@@ -518,7 +516,7 @@ function getQuickColors(key: string, mode: string): string[] {
       : ['#ffffff', '#f9fafb', '#f5f5f5', '#faf5ff', '#f8f8f8', '#f0f5ff'],
     '--card-border': isDark
       ? ['#2a2a2a', '#1c2e4d', '#1c3524', '#271e48', '#2c2c2c', '#1a1a40']
-      : ['#e5e5e5', '#d0dff0', '#c8e0d0', '#dcd0f0', '#e0e0e0', '#d0d5ee'],
+      : ['#e4e6ea', '#d0dff0', '#c8e0d0', '#dcd0f0', '#e0e0e0', '#d0d5ee'],
     '--muted': isDark
       ? ['#a0a0a0', '#8899b5', '#82a590', '#9088a8', '#888888', '#7888bb']
       : ['#6b7280', '#6882a0', '#5c8a6a', '#7a6b90', '#888888', '#6b6b90'],

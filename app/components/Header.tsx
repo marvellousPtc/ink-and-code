@@ -1,153 +1,185 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import ThemeCustomizer from './ThemeCustomizer';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, CircleHelp, Menu, Search } from 'lucide-react';
+import { Wordmark } from './BrandMark';
 import UserMenu from './UserMenu';
-import { Github, LogIn, Menu, X } from 'lucide-react';
+import ThemeCustomizer from './ThemeCustomizer';
+import QuickNavigation, { mainDestinations } from './QuickNavigation';
+import s from './navigation.module.css';
 
-const navItems = [
-  { href: '/', label: '首页' },
-  { href: '/blog', label: '文章' },
-  { href: '/library', label: '书架' },
-  { href: '/about', label: '关于' },
-];
+function currentSection(path: string) {
+  if (path.startsWith('/library')) return '/library';
+  if (path.startsWith('/admin') || path === '/clips') return '/admin';
+  if (path === '/checkout') return '/pricing';
+  return path;
+}
 
 export default function Header() {
-  const pathname = usePathname();
-  const { data: session, status } = useSession();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const path = usePathname();
+  if (path.startsWith('/library/read/') || path === '/together') return null;
+  return <Navigation key={path} path={path} />;
+}
 
-  // 点击外部关闭菜单
+function Navigation({ path }: { path: string }) {
+  const { data } = useSession();
+  const [active, setActive] = useState(currentSection(path));
+  const [atTop, setAtTop] = useState(path === '/');
+  const [menu, setMenu] = useState<'search' | 'menu' | null>(null);
+  const [callback, setCallback] = useState(path);
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMobileMenuOpen(false);
-      }
+    const update = () => setCallback(location.pathname + location.search + location.hash);
+    const shortcut = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.isComposing || e.altKey || e.shiftKey)
+        return;
+      if (
+        document.querySelector('dialog[open]') ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      )
+        return;
+      e.preventDefault();
+      setMenu('search');
     };
-    if (mobileMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [mobileMenuOpen]);
-
-  // 路由变化时关闭菜单
+    update();
+    window.addEventListener('hashchange', update);
+    window.addEventListener('keydown', shortcut);
+    return () => {
+      window.removeEventListener('keydown', shortcut);
+      window.removeEventListener('hashchange', update);
+    };
+  }, [path]);
   useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [pathname]);
-
+    if (path !== '/') return;
+    let frame = 0;
+    function measure() {
+      frame = 0;
+      setAtTop(window.scrollY < 16);
+      const mine = document.getElementById('mine');
+      const today = document.getElementById('today');
+      const line = Math.min(window.innerHeight * 0.42, 310);
+      const section =
+        mine && mine.getBoundingClientRect().top <= line
+          ? '/#mine'
+          : today && today.getBoundingClientRect().top <= line
+            ? '/#today'
+            : '/';
+      setActive(section);
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    window.addEventListener('hashchange', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('hashchange', schedule);
+    };
+  }, [path]);
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 glass">
-      <nav className="max-w-7xl 2xl:max-w-[1600px] min-[1920px]:max-w-[2000px] min-[2200px]:max-w-[2200px] mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-4 sm:gap-8">
-        <Link 
-          href="/" 
-          className="serif text-xl sm:text-2xl font-bold tracking-tighter hover:opacity-70 transition-opacity shrink-0"
-        >
-          Ink<span className="text-primary">&</span>Code
-        </Link>
-
-        <div className="flex items-center gap-2 sm:gap-8">
-          {/* 桌面端导航 */}
-          <ul className="hidden sm:flex items-center gap-4 sm:gap-8">
-            {navItems.map((item) => {
-              const isActive = pathname === item.href || 
-                (item.href !== '/' && pathname.startsWith(item.href));
-              
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    className={`
-                      text-[11px] sm:text-[13px] tracking-wider sm:tracking-widest uppercase transition-colors duration-300 whitespace-nowrap
-                      ${isActive ? 'text-primary' : 'text-muted hover:text-foreground'}
-                    `}
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          
-          <a
-            href="https://github.com/marvellousPtc/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-muted hover:text-foreground transition-colors duration-300 hidden sm:block"
-            aria-label="GitHub"
+    <>
+      <header className={s.header} data-top={atTop}>
+        <nav className={s.nav} aria-label="主导航">
+          <Link
+            className={s.brand}
+            href="/"
+            aria-label="Ink and Code 首页"
+            onNavigate={(e) => {
+              if (path === '/') {
+                e.preventDefault();
+                window.history.replaceState(null, '', '/');
+                setCallback('/');
+                window.scrollTo({
+                  top: 0,
+                  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                });
+              }
+            }}
           >
-            <Github className="w-5 h-5" />
-          </a>
-          
-          <ThemeCustomizer />
-
-          {/* 用户认证状态 */}
-          {status === 'loading' ? (
-            <div className="w-8 h-8 rounded-full bg-card-border/40 animate-pulse" />
-          ) : session?.user ? (
-            <UserMenu user={session.user} />
-          ) : (
-            <Link
-              href="/login"
-              className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-primary text-primary-foreground rounded-full text-[11px] font-bold uppercase tracking-wider hover:opacity-90 transition-opacity"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">登录</span>
-            </Link>
-          )}
-
-          {/* 移动端菜单按钮 */}
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="sm:hidden p-2 text-muted hover:text-foreground transition-colors"
-            aria-label="菜单"
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </nav>
-
-      {/* 移动端下拉菜单 */}
-      {mobileMenuOpen && (
-        <div 
-          ref={menuRef}
-          className="sm:hidden absolute top-full left-0 right-0 bg-background/95 backdrop-blur-xl border-b border-card-border shadow-lg animate-in slide-in-from-top-2 duration-200"
-        >
-          <div className="px-4 py-4 space-y-1">
-            {navItems.map((item) => {
-              const isActive = pathname === item.href || 
-                (item.href !== '/' && pathname.startsWith(item.href));
-              
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`block px-4 py-3 rounded-xl text-sm font-medium transition-colors ${
-                    isActive 
-                      ? 'bg-primary/10 text-primary' 
-                      : 'text-muted hover:text-foreground hover:bg-card-border/30'
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-            
-            <a
-              href="https://github.com/marvellousPtc/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-muted hover:text-foreground hover:bg-card-border/30 transition-colors"
-            >
-              <Github className="w-4 h-4" />
-              <span>GitHub</span>
-            </a>
+            <Wordmark />
+          </Link>
+          <div className={s.primary}>
+            {mainDestinations.map(({ href, label }) => (
+              <Link
+                key={href}
+                aria-current={active === href ? 'page' : undefined}
+                href={path === '/' && href.startsWith('/#') ? href.slice(1) : href}
+              >
+                {label}
+              </Link>
+            ))}
           </div>
-        </div>
+          <div className={s.actions}>
+            <Link
+              className={s.pricing}
+              href="/pricing"
+              aria-current={active === '/pricing' ? 'page' : undefined}
+            >
+              版本与价格
+            </Link>
+            <button
+              type="button"
+              className={s.search}
+              aria-label="搜索与快捷导航"
+              title="搜索与快捷导航 (⌘ K / Ctrl K)"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+k Meta+k"
+              onClick={() => setMenu('search')}
+            >
+              <Search size={19} />
+            </button>
+            <Link
+              className={s.help}
+              href="/help"
+              title="帮助中心"
+              aria-label="帮助中心"
+              aria-current={active === '/help' ? 'page' : undefined}
+            >
+              <CircleHelp size={19} />
+            </Link>
+            <ThemeCustomizer />
+            {data?.user ? (
+              <UserMenu user={data.user} />
+            ) : path === '/login' ? (
+              <Link className={s.login} href="/#today">
+                试读 <ArrowUpRight size={15} />
+              </Link>
+            ) : (
+              <Link
+                className={s.login}
+                href={callback === '/' ? '/login' : '/login?callbackUrl=' + encodeURIComponent(callback)}
+              >
+                登录 <ArrowUpRight size={15} />
+              </Link>
+            )}
+            <button
+              type="button"
+              className={s.menuButton}
+              aria-haspopup="dialog"
+              aria-expanded={menu === 'menu'}
+              aria-label="打开导航菜单"
+              onClick={() => setMenu('menu')}
+            >
+              <Menu size={22} />
+            </button>
+          </div>
+        </nav>
+      </header>
+      {menu && (
+        <QuickNavigation
+          key={data?.user?.id || 'guest'}
+          active={active}
+          search={menu === 'search'}
+          userId={data?.user?.id}
+          close={() => setMenu(null)}
+        />
       )}
-    </header>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Image, HelpCircle, ChevronDown, ChevronUp, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import { Image as ImageIcon, HelpCircle, ChevronDown, ChevronUp, Loader2, CheckCircle2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { AutoSaveField } from './AutoSaveField';
 
@@ -44,14 +44,14 @@ export function OssConfigSection({ config, onUpdate, onTestConnection, testResul
   const isConfigured = !!(config.ossRegion && config.ossBucket && config.ossAccessKeyId && config.ossAccessKeySecret);
 
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
+    <div className="inkPanel overflow-hidden">
         <div 
-            className="p-4 border-b border-card-border/50 bg-card/50 flex items-center justify-between cursor-pointer hover:bg-card/80 transition-colors"
+            className="px-6 py-5 border-b border-card-border bg-card flex items-center justify-between cursor-pointer hover:bg-card/80 transition-colors"
             onClick={() => setIsExpanded(!isExpanded)}
         >
             <div className="flex items-center gap-2">
-                <Image className="w-4 h-4 text-orange-500" />
-                <h2 className="text-sm font-semibold text-foreground">图床配置</h2>
+                <ImageIcon className="w-4 h-4 text-orange-500" />
+                <h2 className="text-base font-semibold text-foreground">图床配置</h2>
                 <span className="text-xs text-muted">（阿里云 OSS）</span>
             </div>
             <div className="flex items-center gap-2">
@@ -70,10 +70,10 @@ export function OssConfigSection({ config, onUpdate, onTestConnection, testResul
         </div>
         
         {isExpanded && (
-            <div className="p-4 space-y-5 animate-in slide-in-from-top-2 duration-200">
+            <div className="p-6 space-y-5 animate-in slide-in-from-top-2 duration-200">
                 <p className="text-xs text-muted">
                   配置图床后，在编辑器中粘贴或拖拽图片会自动上传。
-                  <span className="text-orange-500 block mt-1">注意：Bucket 需设为「公共读」权限才能正常显示图片</span>
+                  <span className="text-orange-500 block mt-1">该配置只用于编辑器图片。图片可能通过链接访问，请勿与私人文件共用存储桶。</span>
                 </p>
 
                  <div className="grid gap-4">
@@ -170,14 +170,14 @@ export function OssConfigSection({ config, onUpdate, onTestConnection, testResul
                         </div>
                         <div>
                           <p className="font-medium text-foreground mb-1">2. 授予 OSS 权限</p>
-                          <p>在 RAM 用户详情 → 权限管理 → 新增授权 → 搜索并添加 <code className="px-1 py-0.5 bg-card rounded">AliyunOSSFullAccess</code></p>
+                          <p>为图片专用目录配置必要的最小访问权限。请勿授予全量存储管理权限。</p>
                         </div>
                         <div>
                           <p className="font-medium text-foreground mb-1">3. 确认 Bucket 信息</p>
                           <ul className="list-disc list-inside space-y-1 ml-2">
                             <li>在 <a href="https://oss.console.aliyun.com/bucket" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">OSS 控制台</a> 确认 Bucket 名称正确</li>
                             <li>确认 Region 与 Bucket 所在区域一致</li>
-                            <li className="text-orange-500">⚠️ Bucket 读写权限需设为<strong>「公共读」</strong></li>
+                            <li className="text-orange-500">请勿为了显示图片而开放整个存储桶的公共读取权限。</li>
                           </ul>
                         </div>
                         <div>

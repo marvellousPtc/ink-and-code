@@ -38,19 +38,12 @@ export function AutoSaveField({
   const [showPassword, setShowPassword] = useState(false);
   
   const lastSavedValueRef = useRef(value || '');
-  const isInitializedRef = useRef(false);
-
-  useEffect(() => {
-    // Initialize or update from external changes (only if not editing)
-    if (!isInitializedRef.current || (status === 'idle' && value !== undefined && value !== null && value !== lastSavedValueRef.current)) {
-       const newValue = value || '';
-       if (newValue !== localValue) {
-         setLocalValue(newValue);
-         lastSavedValueRef.current = newValue;
-       }
-       isInitializedRef.current = true;
-    }
-  }, [value, status]);
+  const [previous,setPrevious]=useState(value);
+  if(previous!==value && status==='idle'){
+    setPrevious(value);
+    if(localValue===(previous||'')) setLocalValue(value||'');
+  }
+  useEffect(()=>{lastSavedValueRef.current=value||''},[value]);
 
   const handleBlur = async () => {
     const trimmedValue = localValue.trim();
@@ -74,7 +67,7 @@ export function AutoSaveField({
       lastSavedValueRef.current = trimmedValue;
       setStatus('saved');
       setTimeout(() => setStatus('idle'), 2000);
-    } catch (err) {
+    } catch {
       setStatus('error');
       setTimeout(() => setStatus('idle'), 3000);
     }

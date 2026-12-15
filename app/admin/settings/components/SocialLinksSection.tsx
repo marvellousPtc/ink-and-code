@@ -17,10 +17,10 @@ interface SocialLinksSectionProps {
 
 export function SocialLinksSection({ config, onUpdate }: SocialLinksSectionProps) {
   return (
-    <div className="bg-card border border-card-border rounded-xl shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-card-border/50 bg-card/50 flex items-center gap-2">
-            <Globe className="w-4 h-4 text-purple-500" />
-            <h2 className="text-sm font-semibold text-foreground">社交链接</h2>
+    <div className="inkPanel overflow-hidden">
+        <div className="px-6 py-5 border-b border-card-border bg-card flex items-center gap-2">
+            <Globe className="w-4 h-4 text-primary" />
+            <h2 className="text-base font-semibold text-foreground">社交链接</h2>
         </div>
         
         <div className="p-4 space-y-4">

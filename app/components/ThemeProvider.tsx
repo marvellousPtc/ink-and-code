@@ -26,8 +26,8 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'system',
-  resolvedTheme: 'dark',
+  theme: 'light',
+  resolvedTheme: 'light',
   setTheme: () => {},
   mounted: false,
   preset: 'default',
@@ -39,6 +39,21 @@ const ThemeContext = createContext<ThemeContextType>({
   setCustomizerOpen: () => {},
 });
 
+function readPreference(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function savePreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* Private browsing can disable persistence. */
+  }
+}
+
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined') return 'dark';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -46,19 +61,38 @@ function getSystemTheme(): ResolvedTheme {
 
 // 所有可能被自定义覆盖的 CSS 变量
 const ALL_OVERRIDE_KEYS = [
-  '--background', '--foreground', '--card', '--card-border', '--primary', '--muted',
-  '--primary-foreground', '--primary-glow', '--ring', '--glass-bg', '--glass-border',
-  '--card-foreground', '--secondary-foreground', '--accent-foreground', '--popover-foreground',
-  '--popover', '--secondary', '--border', '--input', '--accent', '--muted-foreground',
+  '--background',
+  '--foreground',
+  '--card',
+  '--card-border',
+  '--primary',
+  '--muted',
+  '--primary-foreground',
+  '--primary-glow',
+  '--ring',
+  '--glass-bg',
+  '--glass-border',
+  '--card-foreground',
+  '--secondary-foreground',
+  '--accent-foreground',
+  '--popover-foreground',
+  '--popover',
+  '--secondary',
+  '--border',
+  '--input',
+  '--accent',
+  '--muted-foreground',
 ];
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result ? {
-    r: parseInt(result[1], 16),
-    g: parseInt(result[2], 16),
-    b: parseInt(result[3], 16),
-  } : null;
+  return result
+    ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16),
+      }
+    : null;
 }
 
 /** 根据主要颜色自动计算派生颜色 */
@@ -80,9 +114,7 @@ export function computeDerivedColors(colors: Record<string, string>): Record<str
     if (rgb) {
       derived['--glass-bg'] = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.85)`;
       const lum = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
-      derived['--glass-border'] = lum > 0.5
-        ? 'rgba(0, 0, 0, 0.05)'
-        : 'rgba(255, 255, 255, 0.06)';
+      derived['--glass-border'] = lum > 0.5 ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.06)';
     }
   }
 
@@ -116,7 +148,7 @@ function applyColors(mode: ResolvedTheme, overrides: ThemeColors) {
   const root = document.documentElement;
 
   // 清除所有自定义内联样式
-  ALL_OVERRIDE_KEYS.forEach(key => root.style.removeProperty(key));
+  ALL_OVERRIDE_KEYS.forEach((key) => root.style.removeProperty(key));
 
   const colors = overrides[mode];
   if (!colors || Object.keys(colors).length === 0) return;
@@ -130,8 +162,8 @@ function applyColors(mode: ResolvedTheme, overrides: ThemeColors) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>('system');
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
+  const [theme, setThemeState] = useState<ThemeMode>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('light');
   const [mounted, setMounted] = useState(false);
   const [preset, setPresetState] = useState('default');
   const [colorOverrides, setColorOverrides] = useState<ThemeColors>({ dark: {}, light: {} });
@@ -139,28 +171,31 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   // 初始化
   useEffect(() => {
-    const savedTheme = (localStorage.getItem('theme') as ThemeMode) || 'system';
-    setThemeState(savedTheme);
+    const frame = requestAnimationFrame(() => {
+      const savedTheme = (readPreference('theme') as ThemeMode) || 'light';
+      setThemeState(savedTheme);
 
-    const resolved = savedTheme === 'system' ? getSystemTheme() : savedTheme;
-    setResolvedTheme(resolved);
-    document.documentElement.setAttribute('data-theme', resolved);
+      const resolved = savedTheme === 'system' ? getSystemTheme() : savedTheme;
+      setResolvedTheme(resolved);
+      document.documentElement.setAttribute('data-theme', resolved);
 
-    // 读取自定义颜色
-    const savedPreset = localStorage.getItem('theme-preset') || 'default';
-    setPresetState(savedPreset);
+      // 读取自定义颜色
+      const savedPreset = readPreference('theme-preset') || 'default';
+      setPresetState(savedPreset);
 
-    try {
-      const savedColors = localStorage.getItem('theme-colors');
-      if (savedColors) {
-        const parsed = JSON.parse(savedColors) as ThemeColors;
-        setColorOverrides(parsed);
+      try {
+        const savedColors = readPreference('theme-colors');
+        if (savedColors) {
+          const parsed = JSON.parse(savedColors) as ThemeColors;
+          setColorOverrides(parsed);
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
 
-    setMounted(true);
+      setMounted(true);
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   // 当 resolvedTheme 或 colorOverrides 变化时应用颜色
@@ -187,7 +222,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback((newTheme: ThemeMode) => {
     setThemeState(newTheme);
-    localStorage.setItem('theme', newTheme);
+    savePreference('theme', newTheme);
 
     const resolved = newTheme === 'system' ? getSystemTheme() : newTheme;
     setResolvedTheme(resolved);
@@ -197,38 +232,48 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const applyPreset = useCallback((name: string, colors: ThemeColors) => {
     setPresetState(name);
     setColorOverrides(colors);
-    localStorage.setItem('theme-preset', name);
-    localStorage.setItem('theme-colors', JSON.stringify(colors));
+    savePreference('theme-preset', name);
+    savePreference('theme-colors', JSON.stringify(colors));
   }, []);
 
   const setCustomColor = useCallback((key: string, value: string) => {
-    setColorOverrides(prev => {
+    setColorOverrides((prev) => {
       const currentMode = (document.documentElement.getAttribute('data-theme') as ResolvedTheme) || 'dark';
       const updated = {
         ...prev,
         [currentMode]: { ...prev[currentMode], [key]: value },
       };
-      localStorage.setItem('theme-colors', JSON.stringify(updated));
+      savePreference('theme-colors', JSON.stringify(updated));
       return updated;
     });
     setPresetState('custom');
-    localStorage.setItem('theme-preset', 'custom');
+    savePreference('theme-preset', 'custom');
   }, []);
 
   const resetColors = useCallback(() => {
     const empty: ThemeColors = { dark: {}, light: {} };
     setColorOverrides(empty);
     setPresetState('default');
-    localStorage.setItem('theme-colors', JSON.stringify(empty));
-    localStorage.setItem('theme-preset', 'default');
+    savePreference('theme-colors', JSON.stringify(empty));
+    savePreference('theme-preset', 'default');
   }, []);
 
   return (
-    <ThemeContext.Provider value={{
-      theme, resolvedTheme, setTheme, mounted,
-      preset, colorOverrides, applyPreset, setCustomColor, resetColors,
-      isCustomizerOpen, setCustomizerOpen,
-    }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        resolvedTheme,
+        setTheme,
+        mounted,
+        preset,
+        colorOverrides,
+        applyPreset,
+        setCustomColor,
+        resetColors,
+        isCustomizerOpen,
+        setCustomizerOpen,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );

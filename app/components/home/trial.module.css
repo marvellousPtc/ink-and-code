@@ -1,0 +1,283 @@
+.trial {
+  scroll-margin-top: 75px;
+  padding: clamp(36px, 7vw, 113px) 6%;
+  outline: none;
+  background: linear-gradient(#fff9ed, #fbfbfc);
+}
+.spread {
+  width: min(100%, 1120px);
+  margin: auto;
+  display: grid;
+  grid-template-columns: 44% 56%;
+  background: white;
+  border-radius: 25px;
+  box-shadow:
+    0 20px 55px -17px #192c4526,
+    0 1px 3px #192c451a;
+  padding: 9px;
+}
+.page {
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  color: #fffaf1;
+  padding: clamp(26px, 3vw, 44px);
+  border-radius: 18px;
+  background:
+    linear-gradient(#061427ad, transparent 30%, transparent 40%, #02101bea 97%),
+    url(/landing/northbound-small.webp) 73% center / cover;
+}
+.page[data-revealed='true'] {
+  background-image:
+    linear-gradient(#061427bc, transparent 30%, transparent 40%, #02101bea 97%), url(/landing/bookshop.webp);
+  background-position: center;
+}
+.page div,
+.label,
+.actions,
+.actions > *,
+.invite button,
+.matches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.page div {
+  margin-bottom: auto;
+  justify-content: space-between;
+  letter-spacing: 0.12em;
+  font-size: 14px;
+}
+.page h2 {
+  margin: 32px 0 12px;
+  font-family: 'Songti SC', STSong, SimSun, serif;
+  font-size: clamp(26px, 2.4vw, 40px);
+  font-weight: 700;
+}
+.page p span:last-child {
+  display: block;
+}
+.page p {
+  font-size: 16px;
+  line-height: 1.95;
+  text-shadow: 0 1px 6px #0009;
+}
+.panel {
+  padding: clamp(34px, 4vw, 66px);
+  align-self: center;
+  color: #111b29;
+}
+.label {
+  font-size: 14px;
+  color: #755421;
+  letter-spacing: 0.06em;
+}
+.label span {
+  height: 1px;
+  width: 24px;
+  background: #d9af5d;
+  margin-left: 4px;
+}
+.panel h2 {
+  margin: 14px 0 9px;
+  font-weight: 650;
+  font-size: clamp(26px, 2.7vw, 42px);
+  letter-spacing: -0.04em;
+  line-height: 1.4;
+  text-wrap: balance;
+  outline: none;
+}
+.panel > p {
+  font-size: 15px;
+  color: #5d626a;
+  line-height: 1.8;
+}
+.options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 26px 0 30px;
+}
+.options button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 17px 0 14px;
+  gap: 8px;
+  border: 1px solid #dae0e4;
+  border-radius: 14px;
+  font-size: 15px;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.options button:hover,
+.matches button:hover {
+  border-color: #b79a65;
+}
+.options button[aria-pressed='true'],
+.matches button[aria-pressed='true'] {
+  background: #fff1ce;
+  border-color: #e1ac47;
+}
+.options svg + svg {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  color: #906015;
+}
+.actions {
+  gap: 22px;
+  flex-wrap: wrap;
+}
+.actions > * {
+  font-size: 14px;
+  min-height: 44px;
+  justify-content: center;
+}
+.actions .primary {
+  background: #102234;
+  color: white;
+  padding: 0 22px;
+  border-radius: 50px;
+  font-size: 16px;
+  min-height: 50px;
+  font-weight: 550;
+}
+.actions .primary:hover {
+  background: #20374b;
+}
+.actions .primary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.matches {
+  flex-wrap: wrap;
+  margin-top: 17px;
+}
+.matches button {
+  padding: 8px 14px;
+  border: 1px solid #dcdde1;
+  border-radius: 30px;
+  font-size: 14px;
+}
+.invite {
+  background: #fff9ee;
+  margin: 26px 0 30px;
+  padding: 21px 26px;
+  border-radius: 13px;
+}
+.invite p {
+  font-size: 19px;
+  line-height: 1.8;
+}
+.invite button {
+  color: #74521d;
+  font-size: 14px;
+  margin-top: 10px;
+  min-height: 35px;
+}
+@media (max-width: 1000px) {
+  .trial {
+    padding: 4vw;
+  }
+  .spread {
+    grid-template-columns: 40% 60%;
+  }
+  .panel {
+    padding: 28px;
+  }
+  .page {
+    padding: 22px;
+  }
+}
+@media (max-width: 760px) {
+  .trial {
+    scroll-margin-top: 62px;
+    padding: 20px 4% 42px;
+  }
+  .spread {
+    grid-template-columns: 1fr;
+    max-width: 530px;
+    padding: 6px;
+  }
+  .page {
+    padding: 17px 21px;
+    min-height: 210px;
+    background-position: 70% 52%;
+    background-image:
+      linear-gradient(90deg, #071728ae, transparent), linear-gradient(transparent 30%, #02101bb8),
+      url(/landing/northbound-small.webp);
+  }
+  .page[data-revealed='true'] {
+    background-image:
+      linear-gradient(90deg, #071728bc, transparent), linear-gradient(transparent 30%, #02101bb8),
+      url(/landing/bookshop.webp);
+    background-position: 50% 43%;
+  }
+  .page p span {
+    display: block;
+  }
+  .page h2 {
+    font-size: 24px;
+    margin: 24px 0 6px;
+  }
+  .page div,
+  .label {
+    font-size: 12px;
+  }
+  .page p {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .panel {
+    padding: 23px 14px 16px;
+  }
+  .panel h2 {
+    font-size: 24px;
+    margin: 9px 0 6px;
+  }
+  .panel > p {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .options {
+    gap: 8px;
+    margin: 17px 0 20px;
+  }
+  .options button {
+    padding: 12px 0 10px;
+    gap: 5px;
+    font-size: 14px;
+  }
+  .options svg {
+    width: 21px;
+    height: 21px;
+  }
+  .options svg + svg {
+    width: 12px;
+    height: 12px;
+    top: 6px;
+    right: 7px;
+  }
+  .actions {
+    gap: 11px;
+    justify-content: space-between;
+  }
+  .actions .primary {
+    padding-inline: 14px;
+    font-size: 14px;
+    min-height: 44px;
+  }
+  .actions > * {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .invite {
+    margin: 18px 0;
+    padding: 16px;
+  }
+  .invite p {
+    font-size: 17px;
+  }
+}

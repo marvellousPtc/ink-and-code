@@ -45,7 +45,7 @@ export async function POST(request: Request) {
         excerpt: data.excerpt || '',
         coverImage: data.coverImage || null,
         tags: data.tags || [],
-        published: data.published ?? false,
+        published: false,
         categoryId: data.categoryId || null,
         userId: userId!,  // 关联当前用户
       },
