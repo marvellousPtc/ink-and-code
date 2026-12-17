@@ -6,6 +6,8 @@ on:
     branches: [main]
   workflow_dispatch: # 允许手动触发
 
+concurrency: deploy-server
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -26,10 +28,15 @@ jobs:
           cache: 'pnpm'
 
       - name: 安装依赖
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: 生成 Prisma Client
         run: pnpm prisma generate
+
+      - name: 在隔离 PostgreSQL 验证迁移和部署失败处理
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          pnpm run test:deploy
 
       - name: 构建项目
         run: pnpm next build
@@ -41,6 +48,7 @@ jobs:
           mkdir -p deploy
           cp -r .next deploy/.next
           cp -r public deploy/public
+          cp -r assets deploy/assets
           cp -r prisma deploy/prisma
           cp -r content deploy/content
           cp package.json deploy/
@@ -58,57 +66,22 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT }}
-          source: "deploy.tar.gz"
-          target: "/tmp"
+          source: "deploy.tar.gz,scripts/deploy-server.sh"
+          target: "${{ secrets.PROJECT_PATH }}/.incoming-${{ github.run_id }}-${{ github.run_attempt }}"
 
-      - name: 解压并重启服务
+      - name: 暂存新版本，迁移和读取检查通过后切换服务
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          PROJECT_PATH: ${{ secrets.PROJECT_PATH }}
+          FALLBACK_DATABASE_URL: ${{ secrets.DATABASE_URL }}
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT }}
+          envs: PROJECT_PATH,FALLBACK_DATABASE_URL
           script: |
-            # 备份旧的 .env 文件（如果存在）
-            if [ -f "${{ secrets.PROJECT_PATH }}/.env" ]; then
-              cp ${{ secrets.PROJECT_PATH }}/.env /tmp/.env.backup
-            fi
-            
-            # 清空目标目录
-            rm -rf ${{ secrets.PROJECT_PATH }}/*
-            rm -rf ${{ secrets.PROJECT_PATH }}/.[!.]*
-            
-            # 解压新文件
-            tar -xzf /tmp/deploy.tar.gz -C ${{ secrets.PROJECT_PATH }}
-            
-            # 恢复 .env 文件
-            if [ -f "/tmp/.env.backup" ]; then
-              mv /tmp/.env.backup ${{ secrets.PROJECT_PATH }}/.env
-            else
-              # 创建 .env 文件
-              echo "DATABASE_URL=${{ secrets.DATABASE_URL }}" > ${{ secrets.PROJECT_PATH }}/.env
-            fi
-            
-            # 清理临时文件
-            rm -f /tmp/deploy.tar.gz
-            
-            cd ${{ secrets.PROJECT_PATH }}
-            
-            # 安装生产依赖
-            pnpm install --prod
-            
-            # 生成 Prisma Client
-            pnpm prisma generate
-            
-            # 同步数据库
-            pnpm prisma db push --skip-generate
-            
-            # 重启 PM2
-            if pm2 describe ink-and-code > /dev/null 2>&1; then
-              pm2 reload ecosystem.config.js --update-env
-            else
-              pm2 start ecosystem.config.js
-            fi
-            pm2 save
-            
-            echo "✅ 部署完成！"
+            set -eu
+            cd "${PROJECT_PATH:?}/.incoming-${{ github.run_id }}-${{ github.run_attempt }}"
+            trap 'rm -f deploy.tar.gz scripts/deploy-server.sh; rmdir scripts; rmdir "$PWD"' EXIT
+            bash scripts/deploy-server.sh "$PWD/deploy.tar.gz"

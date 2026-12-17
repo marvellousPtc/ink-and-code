@@ -10,10 +10,13 @@
   },
   "scripts": {
     "start": "next dev",
-    "build": "prisma generate && prisma db push && next build",
+    "build": "prisma generate && next build",
     "lint": "eslint",
     "postinstall": "prisma generate",
-    "db:push": "prisma db push",
+    "db:push": "pnpm run db:deploy",
+    "db:deploy": "node prisma/prepare-deploy.mjs && prisma migrate deploy",
+    "test:deploy": "bash tests/deploy-server.test.sh && bash tests/migrations.test.sh",
+    "db:check-reading": "prisma db execute --schema prisma/schema.prisma --file prisma/check-reading.sql",
     "db:studio": "prisma studio",
     "db:migrate": "tsx scripts/migrate-posts.ts"
   },

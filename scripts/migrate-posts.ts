@@ -3,7 +3,7 @@
  * 
  * 使用方法：
  * 1. 确保已配置 DATABASE_URL 环境变量
- * 2. 运行 npx prisma db push 创建数据库表
+ * 2. 运行 pnpm db:deploy 应用数据库迁移
  * 3. 运行 npx tsx scripts/migrate-posts.ts <userId>
  *    其中 userId 是要关联文章的用户 ID
  */

@@ -91,7 +91,7 @@ Articles are stored in the `content/posts/` directory. Visit http://localhost:30
 
 #### 4.1 Configure Environment Variables
 
-Create a `.env.local` file:
+Create a `.env` file so both Prisma CLI and Next.js can read it.
 
 ```env
 # Database connection
@@ -106,8 +106,8 @@ OPENAI_API_KEY="your-openai-api-key"
 #### 4.2 Initialize Database
 
 ```bash
-# Push schema to database
-pnpm db:push
+# Apply pending Prisma migrations
+pnpm db:deploy
 
 # (Optional) Migrate existing Markdown articles to database
 pnpm db:migrate
@@ -124,6 +124,8 @@ pnpm db:studio
 ### Option 1: Self-Hosted Server (Recommended)
 
 The project is configured with GitHub Actions for auto-deployment. Push code to `main` branch to trigger deployment.
+
+Builds do not migrate the database. The server applies pending migrations and checks the reading queries before switching releases. See [上线与书架故障排查](docs/deploy-reading.md) for existing databases, shared chat tables and recovery procedures.
 
 #### 1. Server Environment Setup
 
@@ -203,6 +205,7 @@ git push origin main
 2. Import project on [Vercel](https://vercel.com)
 3. Create Postgres database in Storage and connect
 4. Configure environment variables (AI keys, etc.)
+   Run `pnpm db:deploy` against the target database before releasing a build that needs schema changes.
 5. Deployment complete
 
 ## Project Structure
@@ -225,6 +228,7 @@ ink-and-code/
 │   ├── prisma.ts             # Prisma client
 │   └── hooks/                # React Hooks
 ├── prisma/
+│   ├── migrations/           # Versioned PostgreSQL migrations
 │   └── schema.prisma         # Database models
 ├── .github/workflows/        # CI/CD configuration
 │   ├── ci.yml                # Continuous integration
@@ -238,7 +242,8 @@ ink-and-code/
 pnpm start        # Start development server (Turbopack)
 pnpm build        # Build for production
 pnpm lint         # Run ESLint
-pnpm db:push      # Push database schema
+pnpm db:deploy    # Apply pending migrations (db:push is a compatibility alias)
+pnpm test:deploy  # Test migrations and release switching with local PostgreSQL tools
 pnpm db:studio    # Open Prisma Studio
 pnpm db:migrate   # Migrate Markdown articles to database
 ```
