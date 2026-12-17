@@ -67,7 +67,7 @@ export async function GET(request: Request) {
       payload.personalText = collectionText(refreshed.volume.chapters);
       payload.contents = tableOfContents(refreshed.volume.chapters);
       payload.unavailable = !!refreshed.volume.unavailable;
-    } else if (book.isPrivate && book.format !== 'pdf') {
+    } else if (book.isPrivate && book.format !== 'pdf' && book.format !== 'epub') {
       const chapter = await prisma.bookChapter.findFirst({
         where: { bookId: id, book: { userId: userId! }, chapterIndex: 0 },
         select: { html: true },

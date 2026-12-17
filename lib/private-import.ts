@@ -1,9 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import { MAX_FILE_BYTES, ReferenceError, extractReferenceText } from './reference-tracking/extract';
 import { personalBookData } from './personal-reading';
+import { parsePrivateEpub } from './private-epub';
 
 type PrivateDocument = { title: string; format: string } & (
-  { pdf: Buffer; text?: never } | { text: string; pdf?: never }
+  { pdf: Buffer; text?: never; epub?: never } |
+  { text: string; pdf?: never; epub?: never } |
+  { epub: ReturnType<typeof parsePrivateEpub>; text?: never; pdf?: never }
 );
 
 export async function privateImport(form: FormData): Promise<PrivateDocument> {
@@ -14,6 +17,7 @@ export async function privateImport(form: FormData): Promise<PrivateDocument> {
   if (!(file instanceof File) || !file.size) throw new ReferenceError('请选择非空的阅读文件');
   if (file.size > MAX_FILE_BYTES) throw new ReferenceError('文件不能超过 8 MB', 413);
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (/\.epub$/i.test(file.name)) return { title, format: 'epub', epub: parsePrivateEpub(bytes) };
   if (/\.pdf$/i.test(file.name)) {
     const head = bytes.subarray(0, 16).toString('latin1');
     const end = bytes.subarray(-2048).toString('latin1');
@@ -45,6 +49,18 @@ export async function savePrivateImport(
     where: { userId, metadata: { path: ['source'], equals: 'private-import' } },
   });
   if (count >= 100) throw new ReferenceError('每个账号最多导入 100 份资料，请先整理书架');
+  if (item.epub) {
+    const { chapters, styles, toc, totalCharacters, fileSize } = item.epub;
+    return db.book.create({
+      data: {
+        userId, title: item.title, isPrivate: true, format: 'epub', originalUrl: '', fileSize,
+        metadata: { source: 'private-import', sourceFormat: 'epub', toc },
+        epubStyles: styles, parsedAt: new Date(), totalChapters: chapters.length, totalCharacters,
+        chapters: { createMany: { data: chapters } },
+      },
+      select: { id: true },
+    });
+  }
   const data = item.pdf
     ? {
         userId,

@@ -12,6 +12,7 @@
 import {
   createContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useCallback,
   useState,
@@ -27,11 +28,11 @@ import {
 import type { ReadingSettingsData } from '@/lib/hooks/use-library';
 import {
   deserializeAnchor,
+  epubProgress,
   serializeAnchor,
   pageToAnchor as computeAnchorForPage,
   anchorToPage as computePageForAnchor,
 } from '@/lib/reading-anchor';
-import type { ReadingAnchor } from '@/lib/reading-anchor';
 import {
   selectionToHighlightAnchor,
   serializeHighlightLoc,
@@ -103,13 +104,12 @@ function createHighlightStore(): HighlightStoreType {
 }
 
 interface EpubReaderViewProps {
-  url: string;
+  navigationDisabled?: boolean;
   bookId: string;
   initialLocation?: string;
   settings?: ReadingSettingsData | null;
   highlights?: HighlightItem[];
   onProgressUpdate?: (percentage: number, location?: string, extra?: { pageNumber?: number; settingsFingerprint?: string }) => void;
-  onAddBookmark?: (location: string, title?: string) => void;
   onAddHighlight?: (text: string, location: string, color?: string, note?: string) => void;
   onUpdateHighlight?: (id: string, data: { color?: string; note?: string }) => void;
   onDeleteHighlight?: (id: string) => Promise<boolean>;
@@ -119,7 +119,7 @@ interface EpubReaderViewProps {
 }
 
 export default function EpubReaderView({
-  bookId, initialLocation, settings, highlights: rawHighlights, onProgressUpdate, onAddHighlight, onUpdateHighlight, onDeleteHighlight, onReady, onRegisterNavigate,
+  bookId, initialLocation, navigationDisabled, settings, highlights: rawHighlights, onProgressUpdate, onAddHighlight, onUpdateHighlight, onDeleteHighlight, onReady, onRegisterNavigate,
 }: EpubReaderViewProps) {
   // ---- 容器尺寸 ----
   const containerRef = useRef<HTMLDivElement>(null);
@@ -132,7 +132,7 @@ export default function EpubReaderView({
       setContainerSize(prev => {
         if (prev.w === 0 && prev.h === 0) return { w: rect.width, h: rect.height };
         const wc = Math.abs(rect.width - prev.w) > 1;
-        const hc = Math.abs(rect.height - prev.h) > 100;
+        const hc = Math.abs(rect.height - prev.h) > 1;
         return (wc || hc) ? { w: rect.width, h: hc ? rect.height : prev.h } : prev;
       });
     };
@@ -142,15 +142,15 @@ export default function EpubReaderView({
     return () => ro.disconnect();
   }, []);
 
-  const parsedLocation = useMemo(() => deserializeAnchor(initialLocation), [initialLocation]);
-  const initialCharOffset = parsedLocation.charOffset;
+  // 父级按 bookId 重新挂载。后续进度请求返回时，不能覆盖已经翻到的页面。
+  const [initial] = useState(() => deserializeAnchor(initialLocation));
 
   // ---- 服务端章节 ----
   const {
     chaptersMeta, chaptersForPagination: chapters, styles: epubStyles,
-    totalCharacters, isLoading, isFetchingChapters, error,
+    totalCharacters, isLoading, isFetchingChapters, error: loadError,
     updateCurrentChapter, isChapterLoaded, ensureChaptersLoaded,
-  } = useServerChapters(bookId, initialCharOffset);
+  } = useServerChapters(bookId, initial.charOffset, initial.anchor?.chapterIndex);
 
   const isMobile = containerSize.w > 0 && containerSize.w < 768;
   const settingsPageWidth = settings?.pageWidth ?? 800;
@@ -161,7 +161,7 @@ export default function EpubReaderView({
     const maxBW = containerSize.w - 48;
     const targetBW = Math.min(settingsPageWidth, maxBW);
     const pw = Math.floor(targetBW / 2);
-    const ph = Math.min(containerSize.h - 32, pw * 1.4);
+    const ph = Math.floor(Math.min(containerSize.h - 32, pw * 1.4));
     return { pageW: pw, pageH: ph };
   }, [containerSize, isMobile, settingsPageWidth]);
 
@@ -212,24 +212,31 @@ export default function EpubReaderView({
   const fontFamily = settings?.fontFamily ?? 'system';
   const settingsFingerprint = `${fontSize}_${lineHeightVal}_${fontFamily}_${pageDimensions.pageW}_${pageDimensions.pageH}`;
 
-  // ---- 进度恢复 ----
-  // 新格式（锚点）：anchor:3:12:45|snippet:这是一段文字|char:25000
-  // 旧格式（字符偏移）：char:25000|page:50|fp:16_1.8_system_376_527
-  // 锚点与设备/字体/排版无关，任何设置下都能精确定位
-  const startPage = useMemo(() => {
-    if (!pagination.isReady || pagination.totalPages === 0) return 0;
-    // 优先使用锚点定位（设备无关，字体/排版变化也精确）
-    if (parsedLocation.anchor && pagination.blockMaps.length > 0) {
-      return computePageForAnchor(parsedLocation.anchor, pagination.chapterPageRanges, pagination.blockMaps);
+  const error = loadError || pagination.error;
+  const emptyContent = !isLoading && !error && chaptersMeta.length === 0;
+  const ready = !isLoading && !error && pagination.isReady && pagination.totalPages > 0 && containerSize.w > 0;
+  const spreadSize = isMobile ? 1 : 2;
+
+  // 延迟加载可能改变前面章节的估算页数。相同排版下保留章内页码，
+  // 换设备或重新排版时优先恢复内容锚点，旧书签仍支持 char:N|page:P|fp:...。
+  type Position = typeof initial & { localPage?: { chapterIndex: number; pageInChapter: number } };
+  const [position, setPosition] = useState<Position>(initial);
+  const currentPage = useMemo(() => {
+    if (!ready) return 0;
+    const ranges = pagination.chapterPageRanges;
+    if (position.settingsFingerprint === settingsFingerprint && position.localPage) {
+      const range = ranges[position.localPage.chapterIndex];
+      if (range) return range.startPage + Math.min(position.localPage.pageInChapter, range.pageCount - 1);
     }
-    // 旧格式 fallback 1：页码 + settingsFingerprint
-    if (parsedLocation.pageNumber >= 0 && parsedLocation.settingsFingerprint === settingsFingerprint && parsedLocation.pageNumber < pagination.totalPages) {
-      return parsedLocation.pageNumber;
+    if (position.anchor && ranges[position.anchor.chapterIndex]) {
+      return Math.min(pagination.totalPages - 1, computePageForAnchor(position.anchor, ranges, pagination.blockMaps));
     }
-    // 旧格式 fallback 2：字符偏移
-    if (parsedLocation.charOffset <= 0) return 0;
-    return charOffsetToPage(parsedLocation.charOffset);
-  }, [pagination.isReady, pagination.totalPages, pagination.blockMaps, pagination.chapterPageRanges, parsedLocation, settingsFingerprint, charOffsetToPage]);
+    if (position.settingsFingerprint === settingsFingerprint && position.pageNumber >= 0 &&
+        position.pageNumber < pagination.totalPages) {
+      return position.pageNumber;
+    }
+    return charOffsetToPage(position.charOffset);
+  }, [position, ready, pagination, settingsFingerprint, charOffsetToPage]);
 
   // ---- 外部页面存储 ----
   const [pageStore] = useState(createPageStore);
@@ -239,228 +246,75 @@ export default function EpubReaderView({
   // ---- 外部高亮存储（BookPage 通过 useSyncExternalStore 订阅，不通过 props） ----
   const [highlightStore] = useState(createHighlightStore);
 
-  // ---- 核心状态 ----
-  const [showBook, setShowBook] = useState(false);
-  const [settingsKey, setSettingsKey] = useState('');
-  // currentPage 状态仅在 需要库导航 时更新（init / 设置变更 / 进度恢复）。
-  // 普通翻页只更新 ref，不触发 React 重渲染，避免库冗余 turnToPage。
-  const [currentPage, setCurrentPage] = useState(0);
-  const currentPageRef = useRef(0);
-
+  // 同步懒加载窗口。翻页库总是返回双页中的左页，不能用它覆盖右页上的书签。
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const flipBookRef = useRef<any>(null);
-  const initializedRef = useRef(false);
-  const prevTotalRef = useRef(0);
-  // rAF handle for deferred store updates during flip
-  const flipRafRef = useRef(0);
-  // 当前阅读位置的锚点（设备/排版无关，用于字体变更后精确重定位）
-  const currentAnchorRef = useRef<ReadingAnchor | null>(null);
-  // 用户是否已主动翻页（一旦翻页则不再自动修正位置，避免打断阅读）
-  const userHasFlippedRef = useRef(false);
-  // flipbook 组件是否已就绪（初始化/重挂载后需要等 300ms 淡入才算就绪）
-  // 在就绪前忽略 onFlip 的副作用（锚点更新、进度保存），
-  // 因为 flipbook 初始化时可能发射伪翻页事件（page=0 等）。
   const flipReadyRef = useRef(false);
-
-  const onProgressUpdateRef = useRef(onProgressUpdate);
-  useEffect(() => { onProgressUpdateRef.current = onProgressUpdate; }, [onProgressUpdate]);
+  const [showBook, setShowBook] = useState(false);
+  const settingsKey = ready ? settingsFingerprint : '';
   const onReadyRef = useRef(onReady);
   useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
-
-  const prevSettingsFpRef = useRef('');
-  const prevInitialLocationRef = useRef<string | undefined>(undefined);
-  // 设置变更后等待分页重新测量再导航（防止用旧 blockMaps 解析锚点到错误页码）
-  const pendingSettingsNavRef = useRef(false);
-
-  // ---- 初始化 & 变更 ----
   useEffect(() => {
-    if (!pagination.isReady) return;
-    if (!initializedRef.current && isLoading) return;
-    // 需要 blockMaps 来从锚点/charOffset 定位页码；有旧格式精确页码时可跳过等待
-    const hasRestoreData = parsedLocation.anchor || parsedLocation.charOffset > 0;
-    const canSkipWait = parsedLocation.pageNumber >= 0 && parsedLocation.settingsFingerprint === settingsFingerprint;
-    if (!initializedRef.current && hasRestoreData && !canSkipWait && pagination.chapterPageRanges.length === 0) return;
-
-    const isSettingsChange = prevSettingsFpRef.current !== '' && prevSettingsFpRef.current !== settingsFingerprint;
-    const isProgressRestore = initializedRef.current && initialLocation !== prevInitialLocationRef.current && startPage > 0;
-    const isLateProgressApply = initializedRef.current && startPage > 0 && currentPageRef.current === 0;
-
-    // 检测到设置变更 → 标记等待分页重新测量，先不导航
-    // 原因：此时 pagination.blockMaps 仍是旧设置的数据
-    // （useBookPagination 的 setResult(isReady:false) 还在 React 队列中），
-    // 用旧 blockMaps 解析锚点会得到错误页码。
-    if (isSettingsChange) {
-      prevSettingsFpRef.current = settingsFingerprint;
-      pendingSettingsNavRef.current = true;
-      /* eslint-disable-next-line react-hooks/set-state-in-effect */
-      setShowBook(false);
-      return;
-    }
-
-    if (!initializedRef.current) {
-      prevSettingsFpRef.current = settingsFingerprint;
-      initializedRef.current = true;
-      prevInitialLocationRef.current = initialLocation;
-      prevTotalRef.current = pagination.totalPages;
-      currentPageRef.current = startPage;
-      // 初始化锚点
-      currentAnchorRef.current = parsedLocation.anchor
-        || computeAnchorForPage(startPage, pagination.chapterPageRanges, pagination.blockMaps);
-      console.log('[Reader] Init → page:', startPage, 'anchor:', parsedLocation.anchor, 'totalPages:', pagination.totalPages, 'blockMapsCount:', pagination.blockMaps.length);
-      flipReadyRef.current = false; // flipbook 即将(重)挂载，标记为未就绪
-      setCurrentPage(startPage);
-      pageStore.setBoth(startPage);
-      setSettingsKey(`init_${pagination.totalPages}_${pageDimensions.pageW}_${pageDimensions.pageH}`);
-    } else if (pendingSettingsNavRef.current) {
-      // 分页已用新设置重新测量完成 → 现在可以安全导航
-      pendingSettingsNavRef.current = false;
-      prevTotalRef.current = pagination.totalPages;
-
-      // 字体/排版变更 → 用锚点在新分页中精确定位（锚点与排版无关）
-      const anchor = currentAnchorRef.current;
-      if (anchor && pagination.blockMaps.length > 0) {
-        currentPageRef.current = computePageForAnchor(anchor, pagination.chapterPageRanges, pagination.blockMaps);
-      } else if (prevTotalRef.current > 0 && pagination.totalPages !== prevTotalRef.current) {
-        // 无锚点时的降级：按比例估算
-        const ratio = currentPageRef.current / Math.max(1, prevTotalRef.current - 1);
-        currentPageRef.current = Math.min(Math.round(ratio * (pagination.totalPages - 1)), pagination.totalPages - 1);
-      }
-      const gp = currentPageRef.current;
-      // 不从页码反算锚点 — 锚点是基于内容位置的，与排版设置无关。
-      // anchor → page → anchor 转换有损（pageToAnchor 返回页首第一个块），
-      // 且渐进加载期间 blockMaps 不完整时会导致锚点漂移到错误章节。
-      // 只有用户真正翻页时才更新 currentAnchorRef。
-      flipReadyRef.current = false; // flipbook 即将重挂载
-      setCurrentPage(gp);
-      pageStore.setBoth(gp);
-      setSettingsKey(`settings_${settingsFingerprint}`);
-      if (pagination.totalPages > 0 && currentAnchorRef.current) {
-        const pct = Math.round((gp / Math.max(1, pagination.totalPages - 1)) * 100);
-        const charOff = pageToCharOffset(gp);
-        const loc = serializeAnchor(currentAnchorRef.current, charOff);
-        onProgressUpdateRef.current?.(pct, loc, { pageNumber: gp, settingsFingerprint });
-      }
-    } else if (isProgressRestore || isLateProgressApply) {
-      prevSettingsFpRef.current = settingsFingerprint;
-      if (isProgressRestore) prevInitialLocationRef.current = initialLocation;
-      prevTotalRef.current = pagination.totalPages;
-      currentPageRef.current = startPage;
-      currentAnchorRef.current = parsedLocation.anchor
-        || computeAnchorForPage(startPage, pagination.chapterPageRanges, pagination.blockMaps);
-      setCurrentPage(startPage);
-      pageStore.setBoth(startPage);
-    } else if (pagination.totalPages !== prevTotalRef.current || startPage !== currentPageRef.current) {
-      // 渐进加载：章节继续加载 → 分页重新计算 → chapterPageRanges/totalPages 变化
-      prevSettingsFpRef.current = settingsFingerprint;
-      prevTotalRef.current = pagination.totalPages;
-
-      // 如果用户还没翻页（还在初始打开阶段），自动修正到更新后的正确页码。
-      // 用 turnToPage 直接翻页（不 remount flipbook，避免 onFlip 竞态条件）。
-      if (!userHasFlippedRef.current && startPage > 0 && startPage !== currentPageRef.current) {
-        console.log('[Reader] AutoCorrect → old:', currentPageRef.current, '→ new:', startPage,
-          'totalPages:', pagination.totalPages, 'blockMaps:', pagination.blockMaps.length);
-        currentPageRef.current = startPage;
-        currentAnchorRef.current = parsedLocation.anchor
-          || computeAnchorForPage(startPage, pagination.chapterPageRanges, pagination.blockMaps);
-        setCurrentPage(startPage);
-        pageStore.setBoth(startPage);
-        // 直接命令 flipbook 翻到正确页码（不 remount，不触发 onFlip 竞态）
-        const pf = flipBookRef.current?.pageFlip();
-        if (pf) {
-          try { pf.turnToPage(startPage); } catch { /* ignore if flipbook not ready */ }
-        }
-      }
-    } else {
-      prevSettingsFpRef.current = settingsFingerprint;
-    }
-  }, [pagination.isReady, isLoading, pagination.totalPages, pagination.blockMaps, pagination.chapterPageRanges, startPage, parsedLocation, initialLocation, pageDimensions.pageW, pageDimensions.pageH, fontSize, lineHeightVal, fontFamily, pageStore, settingsFingerprint, pageToCharOffset]);
-
-  // ---- 淡入 ----
-  useEffect(() => {
+    if (error || emptyContent) onReadyRef.current?.();
+  }, [error, emptyContent]);
+  useLayoutEffect(() => {
     if (!settingsKey) return;
-    const t = setTimeout(() => {
-      setShowBook(true);
-      flipReadyRef.current = true; // flipbook 淡入完成，可以处理翻页事件了
-      onReadyRef.current?.();
-    }, 300);
-    return () => clearTimeout(t);
+    const viewer = flipBookRef.current;
+    return () => {
+      flipReadyRef.current = false;
+      // 翻页库卸载时只停止动画，仍保留 window 上的触摸和鼠标监听。
+      viewer?.pageFlip()?.getUI()?.removeHandlers?.();
+    };
   }, [settingsKey]);
 
-  // ---- refs for handleFlip 闭包，避免因 state 变化重建 callback ----
-  const paginationRef = useRef(pagination);
-  const settingsFingerprintRef = useRef(settingsFingerprint);
-  const chaptersMetaLenRef = useRef(chaptersMeta.length);
-  const pageToCharOffsetRef = useRef(pageToCharOffset);
-  useEffect(() => { paginationRef.current = pagination; }, [pagination]);
-  useEffect(() => { settingsFingerprintRef.current = settingsFingerprint; }, [settingsFingerprint]);
-  useEffect(() => { chaptersMetaLenRef.current = chaptersMeta.length; }, [chaptersMeta.length]);
-  useEffect(() => { pageToCharOffsetRef.current = pageToCharOffset; }, [pageToCharOffset]);
+  const visible = getChapterForPage(currentPage, pagination.chapterPageRanges);
+  const chapter = visible?.chapterIndex;
+  useLayoutEffect(() => {
+    if (ready) pageStore.setBoth(currentPage);
+  }, [ready, currentPage, pageStore]);
+  useEffect(() => {
+    if (!ready || chapter === undefined) return;
+    updateCurrentChapter(chapter);
+    // 目录、笔记和书签都可能跳到尚未预取的章节。双页还需加载相邻页。
+    const from = Math.max(0, chapter - 3);
+    const to = Math.min(chaptersMeta.length - 1, chapter + 3);
+    if (!isChapterLoaded(chapter) || !isChapterLoaded(from) || !isChapterLoaded(to)) {
+      ensureChaptersLoaded(from, to);
+    }
+  }, [ready, chapter, chaptersMeta.length, updateCurrentChapter, isChapterLoaded, ensureChaptersLoaded]);
 
-  // ---- 翻页（所有副作用延迟到 rAF，不在翻页动画帧中阻塞） ----
-  const handleFlip = useCallback(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (e: any) => {
-      const page = e.data as number;
-      const prevPage = currentPageRef.current;
+  // 仅主动翻页和跳转上报进度，忽略挂载、预取、排版、双页归一化产生的 flip 事件。
+  const reported = useRef<Position>(initial);
+  useEffect(() => {
+    if (!ready || reported.current === position || chapter === undefined ||
+        !pagination.chapterPageRanges[chapter]?.measured) return;
+    reported.current = position;
+    const anchor = position.anchor ?? computeAnchorForPage(currentPage, pagination.chapterPageRanges, pagination.blockMaps);
+    const offset = pageToCharOffset(currentPage);
+    const exact = anchor && computePageForAnchor(anchor, pagination.chapterPageRanges, pagination.blockMaps) === currentPage
+      ? anchor : null;
+    const loc = exact
+      ? serializeAnchor(exact, offset)
+      : `char:${offset}|page:${currentPage}|fp:${settingsFingerprint}`;
+    const last = Math.floor((pagination.totalPages - 1) / spreadSize);
+    const blocks = pagination.blockMaps.find(m => m.chapterIndex === chapter)?.blocks ?? [];
+    const pct = epubProgress(exact, blocks, chaptersMeta[chapter], totalTextLength, offset, Math.floor(currentPage / spreadSize) === last);
+    onProgressUpdate?.(pct, loc, { pageNumber: currentPage, settingsFingerprint });
+  }, [ready, position, chapter, currentPage, pagination, pageToCharOffset, spreadSize, settingsFingerprint, onProgressUpdate, chaptersMeta, totalTextLength]);
 
-      // flipbook 未就绪时（初始化/重挂载阶段），不更新 currentPageRef——
-      // 此时的 onFlip 可能是 flipbook 内部初始化触发的伪事件（如 page=0），
-      // 会污染 currentPageRef 导致后续自动修正失效。
-      if (flipReadyRef.current) {
-        currentPageRef.current = page;
-      }
-
-      // 所有副作用延迟到下一帧，不在翻页动画帧中触发重渲染或计算
-      if (flipRafRef.current) cancelAnimationFrame(flipRafRef.current);
-      flipRafRef.current = requestAnimationFrame(() => {
-        if (flipReadyRef.current) {
-          pageStore.setBoth(page);
-        }
-
-        // 页码未变（如组件 remount 时的初始回调），跳过锚点更新和进度保存，
-        // 避免用不完整的 blockMaps 反算出错误锚点覆盖已保存的精确位置。
-        if (page === prevPage) return;
-
-        // flipbook 未就绪 → 跳过所有副作用
-        if (!flipReadyRef.current) return;
-
-        // 标记用户已主动翻页 → 停止渐进加载自动修正位置
-        userHasFlippedRef.current = true;
-
-        // 计算并缓存当前页的锚点（用于字体变更后重定位）
-        const p = paginationRef.current;
-        const anchor = computeAnchorForPage(page, p.chapterPageRanges, p.blockMaps);
-        currentAnchorRef.current = anchor;
-
-        // 通知上层进度（上层自行防抖 2s，不阻塞翻页）
-        const totalPages = p.totalPages;
-        if (totalPages > 0 && onProgressUpdateRef.current) {
-          const pct = Math.round((page / Math.max(1, totalPages - 1)) * 100);
-          if (anchor) {
-            const charOffset = pageToCharOffsetRef.current(page);
-            const loc = serializeAnchor(anchor, charOffset);
-            onProgressUpdateRef.current(pct, loc, { pageNumber: page, settingsFingerprint: settingsFingerprintRef.current });
-          } else {
-            // blockMap 尚未就绪时降级为旧格式
-            const charOffset = pageToCharOffsetRef.current(page);
-            const fp = settingsFingerprintRef.current;
-            onProgressUpdateRef.current(pct, `char:${charOffset}|page:${page}|fp:${fp}`, { pageNumber: page, settingsFingerprint: fp });
-          }
-        }
-      });
-
-      // 章节预取（轻量操作，同步执行）
-      const chapterPageRanges = paginationRef.current.chapterPageRanges;
-      const info = getChapterForPage(page, chapterPageRanges);
-      if (info) {
-        updateCurrentChapter(info.chapterIndex);
-        if (!isChapterLoaded(info.chapterIndex)) {
-          ensureChaptersLoaded(Math.max(0, info.chapterIndex - 2), Math.min(chaptersMetaLenRef.current - 1, info.chapterIndex + 2));
-        }
-      }
-    },
-    [pageStore, updateCurrentChapter, isChapterLoaded, ensureChaptersLoaded],
-  );
+  const handleFlip = useCallback(({ data: page }: { data: number }) => {
+    if (!ready || !flipReadyRef.current || Math.floor(page / spreadSize) === Math.floor(currentPage / spreadSize)) return;
+    const localPage = getChapterForPage(page, pagination.chapterPageRanges);
+    if (!localPage) return;
+    const anchor = computeAnchorForPage(page, pagination.chapterPageRanges, pagination.blockMaps);
+    setPosition({
+      localPage,
+      anchor: anchor && computePageForAnchor(anchor, pagination.chapterPageRanges, pagination.blockMaps) === page ? anchor : null,
+      charOffset: pageToCharOffset(page),
+      pageNumber: page,
+      settingsFingerprint,
+    });
+  }, [ready, currentPage, spreadSize, pagination, pageToCharOffset, settingsFingerprint]);
 
   // ---- 高亮数据：按章节分组 + 转换为 HighlightData ----
   const highlightsByChapter = useMemo(() => {
@@ -636,16 +490,14 @@ export default function EpubReaderView({
       return;
     }
 
-    // 确定章节索引：从 BookPage 的页面信息推算
-    const page = currentPageRef.current;
-    const info = getChapterForPage(page, paginationRef.current.chapterPageRanges);
-    if (!info) return;
-
-    const hlAnchor = selectionToHighlightAnchor(contentEl, info.chapterIndex);
+    // 双页可能跨章，按选区所在的 DOM 确定章节，不能用左侧页码。
+    const chapterIndex = Number(contentEl.dataset.chapterIndex);
+    if (!Number.isInteger(chapterIndex)) return;
+    const hlAnchor = selectionToHighlightAnchor(contentEl, chapterIndex);
     if (!hlAnchor) return;
 
     const location = serializeHighlightLoc(hlAnchor);
-    pendingHighlightRef.current = { chapterIndex: info.chapterIndex, location, text };
+    pendingHighlightRef.current = { chapterIndex, location, text };
 
     // 定位工具栏
     const range = sel.getRangeAt(0);
@@ -659,7 +511,7 @@ export default function EpubReaderView({
         x: rangeRect.left + rangeRect.width / 2 - frameRect.left,
         y: flipDown ? (rangeRect.bottom - frameRect.top) : (rangeRect.top - frameRect.top),
         flipDown,
-        chapterIndex: info.chapterIndex,
+        chapterIndex,
         text,
       });
     }
@@ -732,6 +584,9 @@ export default function EpubReaderView({
   const handleFlipBookInit = useCallback(() => {
     const pf = flipBookRef.current?.pageFlip();
     if (!pf) return;
+    flipReadyRef.current = true;
+    setShowBook(true);
+    onReadyRef.current?.();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const render = (pf as any).render;
     if (!render) return;
@@ -759,67 +614,39 @@ export default function EpubReaderView({
 
   // ---- 键盘 ----
   useEffect(() => {
+    if (navigationDisabled || !ready) return;
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey ||
+          document.querySelector('dialog[open]') ||
+          (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]'))) return;
       const pf = flipBookRef.current?.pageFlip();
       if (!pf) return;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') pf.flipNext();
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') pf.flipPrev();
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') pf.flipNext();
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') pf.flipPrev();
+      else return;
+      e.preventDefault();
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, []);
+  }, [navigationDisabled, ready]);
 
-  // ---- 外部导航（侧边栏高亮点击跳转） ----
-  const navigateTo = useCallback((location: string) => {
-    // 尝试解析高亮位置
-    const hlAnchor = deserializeHighlightLoc(location);
-    if (hlAnchor && paginationRef.current.blockMaps.length > 0) {
-      // 将高亮的 startBlock/startOffset 映射为 ReadingAnchor
-      const readingAnchor: ReadingAnchor = {
-        chapterIndex: hlAnchor.chapterIndex,
-        blockIndex: hlAnchor.startBlockIndex,
-        charOffset: hlAnchor.startCharOffset,
-        textSnippet: hlAnchor.text?.slice(0, 30) ?? '',
-      };
-      const page = computePageForAnchor(readingAnchor, paginationRef.current.chapterPageRanges, paginationRef.current.blockMaps);
-      if (page >= 0 && page < paginationRef.current.totalPages) {
-        currentPageRef.current = page;
-        currentAnchorRef.current = readingAnchor;
-        userHasFlippedRef.current = true;
-        setCurrentPage(page);
-        pageStore.setBoth(page);
-        const pf = flipBookRef.current?.pageFlip();
-        if (pf) { try { pf.turnToPage(page); } catch { /* */ } }
-        return;
-      }
-    }
-    // fallback: 尝试解析为阅读锚点
-    const parsed = deserializeAnchor(location);
-    if (parsed.anchor && paginationRef.current.blockMaps.length > 0) {
-      const page = computePageForAnchor(parsed.anchor, paginationRef.current.chapterPageRanges, paginationRef.current.blockMaps);
-      if (page >= 0) {
-        currentPageRef.current = page;
-        currentAnchorRef.current = parsed.anchor;
-        userHasFlippedRef.current = true;
-        setCurrentPage(page);
-        pageStore.setBoth(page);
-        const pf = flipBookRef.current?.pageFlip();
-        if (pf) { try { pf.turnToPage(page); } catch { /* */ } }
-      }
-    }
-  }, [pageStore]);
-
-  // 注册导航函数给外部使用
-  const onRegisterNavigateRef = useRef(onRegisterNavigate);
-  useEffect(() => { onRegisterNavigateRef.current = onRegisterNavigate; }, [onRegisterNavigate]);
+  // 目录 char:N、书签 anchor:... 和划线 hl:... 共用恢复和预取逻辑。
   useEffect(() => {
-    onRegisterNavigateRef.current?.(navigateTo);
-  }, [navigateTo]);
-
-  // ---- 就绪 ----
-  const contentParsed = !isLoading && !error;
-  const ready = contentParsed && pagination.isReady && pagination.totalPages > 0 && containerSize.w > 0;
-  const emptyContent = contentParsed && pagination.isReady && pagination.totalPages === 0 && chaptersMeta.length === 0;
+    onRegisterNavigate?.((location) => {
+      const highlight = deserializeHighlightLoc(location);
+      const next = deserializeAnchor(location);
+      if (highlight) {
+        next.anchor = {
+          chapterIndex: highlight.chapterIndex,
+          blockIndex: highlight.startBlockIndex,
+          charOffset: highlight.startCharOffset,
+          textSnippet: highlight.text.slice(0, 30),
+        };
+      }
+      if (next.anchor ? !chaptersMeta[next.anchor.chapterIndex] : !/^char:\d+(?:\||$)/.test(location)) return;
+      setPosition(next);
+    });
+  }, [onRegisterNavigate, chaptersMeta]);
 
   // ---- 页面数据 ----
   const chapterPageCounts = useMemo(() => {
@@ -852,7 +679,8 @@ export default function EpubReaderView({
         <div className="flex items-center justify-center h-full">
           <div className="text-center">
             <p className="text-sm opacity-60 mb-2">EPUB 加载失败</p>
-            <p className="text-xs opacity-40">{error}</p>
+            <p role="alert" className="text-xs opacity-70">{error}</p>
+            <button className="mt-4 text-sm underline" onClick={() => window.location.reload()}>重新加载</button>
           </div>
         </div>
       )}
@@ -866,20 +694,8 @@ export default function EpubReaderView({
         </div>
       )}
 
-      {ready && (
-        <style dangerouslySetInnerHTML={{ __html: `
-          .epub-page-content * { max-width: 100% !important; box-sizing: border-box !important; }
-          .epub-page-content img { max-width: 100% !important; height: auto !important; object-fit: contain !important; }
-          .epub-page-content a { color: inherit !important; text-decoration: underline; }
-          .epub-page-content h1, .epub-page-content h2, .epub-page-content h3 { margin-top: 0.5em; margin-bottom: 0.3em; }
-          .epub-page-content p { margin: 0.5em 0; text-align: justify !important; text-indent: 2em !important; }
-          .epub-page-content h1, .epub-page-content h2, .epub-page-content h3,
-          .epub-page-content h4, .epub-page-content h5, .epub-page-content h6 { text-indent: 0 !important; text-align: left !important; }
-          .epub-page-content blockquote { text-indent: 0 !important; }
-          .epub-page-content { text-align: justify !important; }
-          ${epubStyles}
-        ` }} />
-      )}
+      {/* 在测量前加载书籍排版，分页和显示使用同一套规则。 */}
+      {epubStyles && <style>{epubStyles}</style>}
 
       {allPages.length > 0 && containerSize.w > 0 && settingsKey && (
         <div ref={bookFrameRef} className={`book-frame ${selectionMode ? 'hl-selection-active' : ''}`}
@@ -900,7 +716,7 @@ export default function EpubReaderView({
               drawShadow={false} maxShadowOpacity={0}
               showPageCorners={false} disableFlipByClick={isMobile} clickEventForward={!isMobile}
               swipeDistance={15} startPage={currentPage} startZIndex={2} autoSize={false}
-              renderOnlyPageLengthChange={true}
+              renderOnlyPageLengthChange={false}
               onInit={handleFlipBookInit} onFlip={handleFlip} style={{}}>
               {stableChildren}
             </HTMLFlipBook>

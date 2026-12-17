@@ -39,7 +39,7 @@ export interface ServerChaptersResult {
   styles: string;
   /** 全书总字符数 */
   totalCharacters: number;
-  /** 是否正在加载元数据 */
+  /** 是否正在加载元数据或初始章节 */
   isLoading: boolean;
   /** 是否正在拉取更多章节（预取/兜底加载） */
   isFetchingChapters: boolean;
@@ -64,6 +64,17 @@ const PREFETCH_BATCH = 8;
 /** 最大缓存章节数（超出时从远端移除） */
 const MAX_CACHE = 40;
 
+async function readChapters(bookId: string, from: number, to: number): Promise<ChapterContent[]> {
+  const query = new URLSearchParams({ bookId, from: String(from), to: String(to) });
+  const res = await fetch(`/api/library/chapters?${query}`, { signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`加载章节失败 (${res.status})`);
+  const rows: ChapterContent[] = (await res.json()).data?.chapters ?? [];
+  if (rows.length !== to - from + 1 || rows.some((row, i) => row.chapterIndex !== from + i || !row.html?.trim())) {
+    throw new Error('章节内容不完整，请重新加载');
+  }
+  return rows;
+}
+
 /**
  * 服务端章节加载 Hook
  *
@@ -78,10 +89,12 @@ const MAX_CACHE = 40;
  *
  * @param bookId          书籍 ID
  * @param initialCharOffset 初始字符偏移量（从阅读进度恢复）
+ * @param initialChapter 已保存的锚点章节，优先于估算的字符偏移
  */
 export function useServerChapters(
   bookId: string,
   initialCharOffset: number = 0,
+  initialChapter?: number,
 ): ServerChaptersResult {
   const [chaptersMeta, setChaptersMeta] = useState<ChapterMeta[]>([]);
   const [styles, setStyles] = useState('');
@@ -140,11 +153,7 @@ export function useServerChapters(
     setIsFetchingChapters(true);
 
     try {
-      const res = await fetch(`/api/library/chapters?bookId=${bookId}&from=${actualFrom}&to=${actualTo}`);
-      if (!res.ok) throw new Error(`加载章节失败: ${res.status}`);
-      const json = await res.json();
-      const chapters: ChapterContent[] = json.data?.chapters ?? [];
-
+      const chapters = await readChapters(bookId, actualFrom, actualTo);
       setLoadedChapters(prev => {
         const next = new Map(prev);
         for (const ch of chapters) {
@@ -156,6 +165,9 @@ export function useServerChapters(
       });
     } catch (err) {
       console.error(`[ServerChapters] 加载章节 ${actualFrom}-${actualTo} 失败:`, err);
+      if (currentChapterRef.current >= actualFrom && currentChapterRef.current <= actualTo) {
+        setError('章节加载失败，请重新加载');
+      }
     } finally {
       loadingRangesRef.current.delete(actualKey);
       // 只在没有其他请求时才清除 fetching 状态
@@ -193,10 +205,13 @@ export function useServerChapters(
     // 不变时不做任何操作
     if (chapterIndex === prevChapter) return;
 
-    // 检查是否需要预取（通过 ref 同步读取，不依赖 state）
-    const loadedIndices = Array.from(loadedChaptersRef.current.keys());
-    const loadedMax = loadedIndices.length > 0 ? Math.max(...loadedIndices) : chapterIndex;
-    const loadedMin = loadedIndices.length > 0 ? Math.min(...loadedIndices) : chapterIndex;
+    // 跳转后缓存可能不连续。只沿当前窗口预取，避免请求旧位置附近的章节。
+    evictDistantChapters(chapterIndex);
+    const cache = loadedChaptersRef.current;
+    if (!cache.has(chapterIndex)) return; // 由阅读器加载目标窗口
+    let loadedMax = chapterIndex, loadedMin = chapterIndex;
+    while (cache.has(loadedMax + 1)) loadedMax++;
+    while (cache.has(loadedMin - 1)) loadedMin--;
 
     if (chapterIndex >= loadedMax - PREFETCH_THRESHOLD && loadedMax < meta.length - 1) {
       // 向后预取
@@ -206,9 +221,6 @@ export function useServerChapters(
       // 向前预取
       fetchChapters(loadedMin - PREFETCH_BATCH, loadedMin - 1);
     }
-
-    // 内存回收
-    evictDistantChapters(chapterIndex);
   }, [fetchChapters, evictDistantChapters]);
 
   // ---- 章节是否已加载 ----
@@ -226,7 +238,7 @@ export function useServerChapters(
 
       try {
         // 1. 加载章节元数据
-        let metaRes = await fetch(`/api/library/chapters/meta?bookId=${bookId}`);
+        let metaRes = await fetch(`/api/library/chapters/meta?bookId=${encodeURIComponent(bookId)}`, { signal: AbortSignal.timeout(30000) });
         let metaJson = await metaRes.json().catch(() => ({}));
 
         // 如果书籍尚未解析，自动触发解析
@@ -234,6 +246,7 @@ export function useServerChapters(
           console.log('[ServerChapters] 书籍尚未解析，触发服务端解析...');
           const parseRes = await fetch('/api/library/chapters/parse', {
             method: 'POST',
+            signal: AbortSignal.timeout(90000),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ bookId }),
           });
@@ -244,7 +257,7 @@ export function useServerChapters(
           if (cancelled) return;
 
           // 解析完成后重新加载元数据
-          metaRes = await fetch(`/api/library/chapters/meta?bookId=${bookId}`);
+          metaRes = await fetch(`/api/library/chapters/meta?bookId=${encodeURIComponent(bookId)}`, { signal: AbortSignal.timeout(30000) });
           metaJson = await metaRes.json().catch(() => ({}));
           if (!metaRes.ok) {
             throw new Error(metaJson.message || `加载元数据失败: ${metaRes.status}`);
@@ -257,7 +270,10 @@ export function useServerChapters(
 
         if (cancelled) return;
 
-        const meta: ChapterMeta[] = metaData.chapters ?? [];
+        const meta: ChapterMeta[] = metaData?.chapters ?? [];
+        if (meta.some((ch, i) => ch.chapterIndex !== i) || (metaData?.totalChapters && metaData.totalChapters !== meta.length)) {
+          throw new Error('章节目录不完整，请重新加载');
+        }
         chaptersMetaRef.current = meta;
 
         // 保存元数据值，延迟到和章节内容一起批量设置 state，
@@ -275,17 +291,16 @@ export function useServerChapters(
         }
 
         // 2. 计算初始章节位置
-        const startChapter = findChapterByCharOffset(initialCharOffset, meta);
+        const startChapter = initialChapter !== undefined && meta[initialChapter]
+          ? initialChapter
+          : findChapterByCharOffset(initialCharOffset, meta);
         currentChapterRef.current = startChapter;
 
         // 3. 加载初始窗口的章节内容
         const from = Math.max(0, startChapter - CHAPTER_WINDOW);
         const to = Math.min(meta.length - 1, startChapter + CHAPTER_WINDOW);
 
-        const chapRes = await fetch(`/api/library/chapters?bookId=${bookId}&from=${from}&to=${to}`);
-        if (!chapRes.ok) throw new Error(`加载章节内容失败: ${chapRes.status}`);
-        const chapJson = await chapRes.json();
-        const chapters: ChapterContent[] = chapJson.data?.chapters ?? [];
+        const chapters = await readChapters(bookId, from, to);
 
         if (cancelled) return;
 
@@ -317,7 +332,7 @@ export function useServerChapters(
     return () => {
       cancelled = true;
     };
-  }, [bookId, initialCharOffset, findChapterByCharOffset]);
+  }, [bookId, initialCharOffset, initialChapter, findChapterByCharOffset]);
 
   // ---- 构建 chaptersForPagination ----
   // 将 Map 转为与旧接口兼容的 ChapterData[] 数组

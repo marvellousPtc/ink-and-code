@@ -20,9 +20,9 @@ interface BookPageProps {
 }
 
 const THEME_MAP: Record<string, { pageNumColor: string }> = {
-  dark:  { pageNumColor: 'rgba(200,192,184,0.3)' },
-  sepia: { pageNumColor: 'rgba(91,70,54,0.28)' },
-  light: { pageNumColor: 'rgba(80,60,30,0.25)' },
+  dark:  { pageNumColor: 'rgba(220,215,205,0.8)' },
+  sepia: { pageNumColor: 'rgba(91,70,54,0.8)' },
+  light: { pageNumColor: 'rgba(80,60,30,0.75)' },
 };
 
 const FONT_MAP: Record<string, string> = {
@@ -49,7 +49,7 @@ const noopSubscribe = () => () => {};
  * 新架构：
  *   父组件始终传入完整 chapterHtml（引用稳定，不因翻页而变化）。
  *   BookPage 内部通过 useSyncExternalStore 订阅 pageStore，自行计算 isNear。
- *   翻页时父组件零 re-render，children 引用不变，库零重建。
+ *   普通翻页只更新页面位置，children 引用不变，库无需重建整本书。
  *   只有跨越窗口边界的 ~4 个 BookPage 通过 useSyncExternalStore 触发 re-render。
  *
  *   useSyncExternalStore 的特性：
@@ -135,6 +135,7 @@ const BookPage = React.forwardRef<HTMLDivElement, BookPageProps>(
       columnGap: '0px',
       columnFill: 'auto' as const,
       height: `${pageHeight}px`,
+      '--epub-page-height': `${pageHeight}px`,
       fontSize: `${fontSize}px`,
       lineHeight,
       fontFamily: fontFamilyCss,
@@ -166,6 +167,7 @@ const BookPage = React.forwardRef<HTMLDivElement, BookPageProps>(
           >
             <div
               className="epub-page-content"
+              data-chapter-index={chapterIndex}
               style={contentStyle}
               dangerouslySetInnerHTML={{ __html: activeHtml }}
             />
@@ -217,7 +219,7 @@ const BookPage = React.forwardRef<HTMLDivElement, BookPageProps>(
             left: 0,
             right: 0,
             textAlign: 'center',
-            fontSize: padding > 24 ? '10.5px' : '9.5px',
+            fontSize: '12px',
             fontFamily: 'Georgia, "Times New Roman", "Songti SC", serif',
             color: themeColors.pageNumColor,
             letterSpacing: '1.5px',
@@ -237,7 +239,7 @@ BookPage.displayName = 'BookPage';
 /**
  * React.memo 自定义比较：
  *
- * 新架构下，翻页时父组件不 re-render，所以 memo 比较极少触发。
+ * 普通翻页复用相同的 children，memo 比较极少触发。
  * 只在设置变化（字体/字号/主题等）或分页变化时才触发。
  * 因此比较次数从 "每次翻页 × 800" 降到 "设置变化时 × N"（罕见）。
  *

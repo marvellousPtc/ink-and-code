@@ -1,6 +1,6 @@
 'use client';
 
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import useSWRMutation from 'swr/mutation';
 import { fetcher, post } from '@/lib/fetcher';
 /**
@@ -121,7 +121,9 @@ export function useBookDetail(id: string | null) {
   const { data, error, isLoading, isValidating, mutate } = useSWR<BookDetail>(
     id ? '/api/library/detail?id=' + encodeURIComponent(id) : null,
     fetcher,
-    { revalidateOnMount: true, dedupingInterval: 0 }
+    // On reconnect, the reader retries its unsaved position. A simultaneous
+    // detail fetch would remount it at the older server position.
+    { revalidateOnMount: true, revalidateOnReconnect: false, dedupingInterval: 0 }
   );
 
   // Wait for the server to confirm access and the latest saved position
@@ -148,10 +150,15 @@ export function useDeleteBook() {
  * 保存阅读进度
  */
 export function useSaveProgress() {
+  const { mutate } = useSWRConfig();
   const { trigger } = useSWRMutation(
     '/api/library/progress',
     async (url: string, { arg }: { arg: { bookId: string; currentLocation?: string; percentage?: number; readTimeDelta?: number; pageNumber?: number; settingsFingerprint?: string } }) => {
-      const res = await post(url, arg);
+      const res = await post(url, arg, { keepalive: true });
+      if (arg.percentage !== undefined) {
+        // A quick return to the shelf must not reuse a pre-save list request.
+        void mutate((key) => typeof key === 'string' && key.startsWith('/api/library/list?'));
+      }
       return res.data;
     }
   );

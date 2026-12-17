@@ -12,7 +12,7 @@
 import { use, useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useConfirm, deleteHighlightPrompt } from '@/app/components/ConfirmDialog';
-import { post } from '@/lib/fetcher';
+import { deserializeAnchor } from '@/lib/reading-anchor';
 import CollectionStudio from '@/app/components/collection/CollectionStudio';
 import PersonalReader from '@/app/components/reader/PersonalReader';
 import { useRouter } from 'next/navigation';
@@ -46,8 +46,20 @@ function subscribeViewport(listener:()=>void){
   window.addEventListener('resize',listener);
   return ()=>window.removeEventListener('resize',listener);
 }
+
+function epubContents(toc: unknown): { title: string; offset: number }[] {
+  if (!Array.isArray(toc)) return [];
+  return toc.filter((part) =>
+    typeof part?.title === 'string' && Number.isSafeInteger(part.offset) && part.offset >= 0
+  );
+}
+
 export default function ReaderPage({ params }: ReaderPageProps) {
   const { id } = use(params);
+  return <ReaderSession key={id} id={id} />;
+}
+
+function ReaderSession({ id }: { id: string }) {
   const router = useRouter();
   const { book, isLoading, mutate: refreshBook } = useBookDetail(id);
   const { settings, mutate: mutateSettings } = useReadingSettings();
@@ -57,6 +69,13 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   const { highlights, addHighlight, deleteHighlight, updateHighlight, mutate: mutateHighlights } = useHighlights(id);
 
   const dataReady = !!book;
+  // A previous text-only import may carry sourceFormat=epub but must keep
+  // using its original text offsets. Only the stored format selects the reader.
+  const format = !book?.isPrivate && book?.readableUrl
+    ? (book.readableUrl.endsWith('.html') ? 'html' : 'epub')
+    : book?.format ?? '';
+  const isEpub = format === 'epub';
+  const contents = book?.contents ?? (isEpub ? epubContents(book?.metadata?.toc) : []);
   const [readerReady, setReaderReady] = useState(false);
   const handleReaderReady = useCallback(() => setReaderReady(true), []);
 
@@ -155,7 +174,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     return () => document.removeEventListener('keydown', handleKeydown);
   }, [toggleFullscreen]);
 
-  const shouldAutoHide = (mobile && !book?.isPrivate) || isFullscreen;
+  const shouldAutoHide = (mobile && (!book?.isPrivate || isEpub)) || isFullscreen;
+  const toolbarVisible = !shouldAutoHide || showToolbar;
 
   const resetAutoHide = useCallback(() => {
     if (!shouldAutoHide) return;
@@ -180,20 +200,21 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   const dirtyPosition = useRef(false);
   const [progressFailed, setProgressFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [returning, setReturning] = useState(false);
   const progressQueue = useRef(Promise.resolve());
   const positionVersion = useRef(0);
   const debounceSaveRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Only a device that actually moved may update the shared position.
   // Background tabs stop counting time, and idle tabs send elapsed time alone.
-  const flushProgress = useCallback((leaving = false) => {
+  const flushProgress = useCallback(() => {
     if (debounceSaveRef.current) clearTimeout(debounceSaveRef.current);
     const now = Date.now();
     const delta = lastSaveRef.current ? Math.floor((now - lastSaveRef.current) / 1000) : 0;
     const moved = dirtyPosition.current;
     const loc = currentLocationRef.current;
     const pct = percentageRef.current;
-    if (!moved && (!delta || (!loc && !pct))) return;
+    if (!moved && (!delta || (!loc && !pct))) return progressQueue.current;
     const payload = {
       bookId: id,
       readTimeDelta: Math.max(0, delta),
@@ -205,8 +226,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     const version = positionVersion.current;
     progressQueue.current = progressQueue.current.then(async () => {
       try {
-        if (leaving) await post('/api/library/progress', payload, { keepalive: true });
-        else await saveProgress(payload);
+        await saveProgress(payload);
         if (moved && version === positionVersion.current) {
           dirtyPosition.current = false;
           setProgressFailed(false);
@@ -220,7 +240,24 @@ export default function ReaderPage({ params }: ReaderPageProps) {
         if (moved) setRetrying(false);
       }
     });
+    return progressQueue.current;
   }, [id, saveProgress]);
+
+  async function returnToShelf() {
+    if (returning) return;
+    setReturning(true);
+    // A flip animation may finish while a previous save is still in flight.
+    let version;
+    do {
+      version = positionVersion.current;
+      await flushProgress();
+    } while (version !== positionVersion.current);
+    if (dirtyPosition.current) {
+      setReturning(false);
+      return;
+    }
+    router.push('/library');
+  }
 
   useEffect(() => {
     const resume = () => {
@@ -228,7 +265,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       if (dirtyPosition.current) flushProgress();
     };
     const pause = () => {
-      if (lastSaveRef.current || dirtyPosition.current) flushProgress(true);
+      if (lastSaveRef.current || dirtyPosition.current) flushProgress();
       lastSaveRef.current = 0;
     };
     const visibility = () => document.hidden ? pause() : resume();
@@ -244,6 +281,8 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       pause();
       clearInterval(interval);
       clearTimeout(debounceSaveRef.current);
+      clearTimeout(displayPctTimer.current);
+      displayPctTimer.current = undefined;
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', pause);
@@ -307,33 +346,38 @@ export default function ReaderPage({ params }: ReaderPageProps) {
     navigateToRef.current = fn;
   }, []);
 
-  const handleAddBookmark = useCallback(async (location: string, title?: string) => {
-    await addBookmark({ bookId: id, location, title });
-    mutateBookmarks();
-  }, [id, addBookmark, mutateBookmarks]);
-
-  const [bookmarkStatus,setBookmarkStatus]=useState('');
-  const [bookmarkBusy,setBookmarkBusy]=useState(false);
-  const savePosition=async()=>{
-    if(!book || bookmarkBusy) return;
-    const pdf=book.format==='pdf';
-    const location=currentLocationRef.current || book.progress?.currentLocation || (pdf?'1':'0');
-    if(bookmarks.some(b=>b.location===location)) {
+  const [bookmarkStatus, setBookmarkStatus] = useState('');
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  async function savePosition() {
+    if (!book || bookmarkBusy) return;
+    const pdf = format === 'pdf';
+    const location = currentLocationRef.current || book.progress?.currentLocation ||
+      (isEpub ? 'anchor:0:0:0' : pdf ? '1' : '0');
+    if (bookmarks.some((b) => b.location === location)) {
       setBookmarkStatus('这里已有书签');
       return;
     }
-    const offset = location.startsWith('char:') ? Number(location.slice(5)) : 0;
-    const snippet = location.startsWith('char:') || Number(location) === 0
-      ? book.personalText?.slice(offset,offset+28).trim()
-      : Number(location) >= 100 ? '文末' : '';
-    const label = pdf ? '第 '+location+' 页' : Math.floor(percentageRef.current)+'% · '+(snippet || book.title);
+    let snippet;
+    if (isEpub) {
+      snippet = deserializeAnchor(location).anchor?.textSnippet;
+    } else if (location.startsWith('char:') || Number(location) === 0) {
+      const offset = Number(location.slice(5));
+      snippet = book.personalText?.slice(offset, offset + 28).trim();
+    } else if (Number(location) >= 100) {
+      snippet = '文末';
+    }
+    const title = pdf ? '第 ' + location + ' 页' : Math.floor(percentageRef.current) + '% · ' + (snippet || book.title);
     setBookmarkBusy(true);
-    try{
-      await handleAddBookmark(location,label);
+    try {
+      await addBookmark({ bookId: id, location, title });
+      await mutateBookmarks();
       setBookmarkStatus('书签已保存');
-    }catch{setBookmarkStatus('未能保存，请重试');}
-    finally{setBookmarkBusy(false);}
-  };
+    } catch {
+      setBookmarkStatus('未能保存，请重试');
+    } finally {
+      setBookmarkBusy(false);
+    }
+  }
 
   const handleAddHighlight = useCallback(async (text: string, location: string, color?: string, note?: string) => {
     const created = await addHighlight({ bookId: id, text, location, color, note });
@@ -430,21 +474,17 @@ export default function ReaderPage({ params }: ReaderPageProps) {
   // Early return 会导致 DOM 卸载/挂载产生绘制间隙（白色闪烁）。
   const readerTheme = localSettings.theme || 'light';
   const proxyUrl = book ? `/api/library/file?id=${id}` : '';
-  const directUrl = book ? (book.readableUrl || book.originalUrl) : '';
-  const format = book
-    ? (book.readableUrl ? (book.readableUrl.endsWith('.html') ? 'html' : 'epub') : book.format)
-    : '';
   const isUnsupportedFormat = book ? (['mobi', 'azw3'].includes(format) && !book.readableUrl) : false;
 
   // 整体是否就绪：书籍数据加载完 + EPUB 渲染到正确位置
   useEffect(() => {
-    if (!readerReady || !book || book.format !== 'epub') return;
+    if (!readerReady || !book || !isEpub) return;
     const note = new URLSearchParams(window.location.search).get('note');
     const target = book.highlights.find(h=>h.id===note);
     if (target) navigateToRef.current?.(target.location);
-  }, [readerReady,book]);
+  }, [readerReady, book, isEpub]);
   const showContent = !!book && !isLoading;
-  const showEpubOverlay = format === 'epub' && !readerReady;
+  const showEpubOverlay = isEpub && !readerReady;
 
   return (
     <div
@@ -484,15 +524,15 @@ export default function ReaderPage({ params }: ReaderPageProps) {
               </div>
             </div>
           )}
-          {showContent && format === 'epub' && dataReady && (
+          {showContent && isEpub && (
             <EpubReaderView
-              url={directUrl}
+              key={id}
               bookId={id}
-              initialLocation={book!.progress?.currentLocation || undefined}
+              initialLocation={book.progress?.currentLocation || undefined}
+              navigationDisabled={!!showSidebar || !!edition || returning}
               settings={readerSettings}
               highlights={highlights}
               onProgressUpdate={handleProgressUpdate}
-              onAddBookmark={handleAddBookmark}
               onAddHighlight={handleAddHighlight}
               onUpdateHighlight={handleUpdateHighlight}
               onDeleteHighlight={handleDeleteHighlight}
@@ -510,7 +550,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
               onProgressUpdate={handleProgressUpdate}
             />
           )}
-          {showContent && book.isPrivate && format !== 'pdf' && <PersonalReader book={book} highlights={highlights} settings={readerSettings} add={handleAddHighlight} progress={handleProgressUpdate} register={handleRegisterNavigate}/>}
+          {showContent && book.isPrivate && format !== 'pdf' && !isEpub && <PersonalReader book={book} highlights={highlights} settings={readerSettings} add={handleAddHighlight} progress={handleProgressUpdate} register={handleRegisterNavigate}/>}
           {showContent && !book.isPrivate && ['txt', 'md', 'html', 'markdown'].includes(format) && (
             <HtmlReaderView
               url={proxyUrl}
@@ -526,7 +566,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       <div
         onPointerDown={resetAutoHide}
         className={`absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-3 sm:px-5 h-14 transition-all duration-300 backdrop-blur-xl ${
-          showToolbar ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
+          toolbarVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         } ${
           readerTheme === 'dark'
             ? 'bg-[#172330]/90 border-b border-white/6'
@@ -543,12 +583,12 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       >
         <div className="flex min-w-0 items-center gap-1">
           <button
-            aria-label="返回私人书架" onClick={() => router.push('/library')}
+            aria-label="返回私人书架" onClick={returnToShelf} disabled={returning} aria-busy={returning}
             className={`p-3 rounded-full shrink-0 transition-colors ${
               readerTheme === 'dark' ? 'hover:bg-white/10' : 'hover:bg-black/5'
             }`}
           >
-            <ArrowLeft className="w-4 h-4" />
+            {returning ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowLeft className="w-4 h-4" />}
           </button>
           <span
             className="text-sm font-medium truncate max-w-[22vw] sm:max-w-md opacity-80"
@@ -568,7 +608,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           ] as const).map(({ key, icon: Icon, title }) => (
             <button
               key={key}
-              hidden={(book?.isPrivate && !book.contents && key==='toc') || (format==='pdf' && key==='highlights')}
+              hidden={(book?.isPrivate && !contents.length && key==='toc') || (format==='pdf' && key==='highlights')}
               onClick={() => {setBookmarkStatus('');setShowSidebar(showSidebar === key ? null : key)}}
               className={`p-3 rounded-full transition-colors ${
                 showSidebar === key
@@ -632,7 +672,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
             <div className="flex-1 overflow-y-auto overscroll-contain p-4">
               {showSidebar === 'bookmarks' && (
                 <div className="space-y-2">
-                  {book?.isPrivate && <button type="button" className="inkButton w-full" onClick={savePosition} disabled={bookmarkBusy}><Bookmark size={15}/>在这里加书签</button>}
+                  {(book?.isPrivate || isEpub) && <button type="button" className="inkButton w-full" onClick={savePosition} disabled={bookmarkBusy}><Bookmark size={15}/>在这里加书签</button>}
                   {bookmarkStatus && <p role="status" className="text-xs py-2">{bookmarkStatus}</p>}
                   {bookmarks.length === 0 ? (
                     <p className="text-sm text-center py-8 opacity-50">暂无书签</p>
@@ -926,8 +966,24 @@ export default function ReaderPage({ params }: ReaderPageProps) {
                 </div>
               )}
 
-              {showSidebar==='toc'&&book?.contents && <nav aria-label="文集目录">{book.contents.map((part,i)=><button key={part.id} className="flex gap-3 w-full text-left py-3 border-b border-current/10 hover:opacity-70" onClick={()=>{navigateToRef.current?.('char:'+part.offset);setShowSidebar(null)}}><span className="opacity-60 tabular-nums">{String(i+1).padStart(2,'0')}</span><span className="break-all">{part.title}</span></button>)}</nav>}
-              {showSidebar === 'toc' && !book?.contents && (
+              {showSidebar === 'toc' && contents.length > 0 && (
+                <nav aria-label={isEpub ? 'EPUB 目录' : '文集目录'}>
+                  {contents.map((part, i) => (
+                    <button
+                      key={i}
+                      className="flex gap-3 w-full text-left py-3 border-b border-current/10 hover:opacity-70"
+                      onClick={() => {
+                        navigateToRef.current?.('char:' + part.offset);
+                        setShowSidebar(null);
+                      }}
+                    >
+                      <span className="opacity-60 tabular-nums">{String(i + 1).padStart(2, '0')}</span>
+                      <span className="break-all">{part.title}</span>
+                    </button>
+                  ))}
+                </nav>
+              )}
+              {showSidebar === 'toc' && !contents.length && (
                 <p className="text-sm text-center py-8 opacity-50">
                   目录将在打开 EPUB 书籍时显示
                 </p>
@@ -955,7 +1011,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
       <div
         onPointerDown={resetAutoHide}
         className={`absolute bottom-0 left-0 right-0 z-20 px-5 py-3 flex items-center gap-4 transition-all duration-300 backdrop-blur-xl ${
-          showToolbar ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
+          toolbarVisible ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none'
         } ${
           readerTheme === 'dark'
             ? 'bg-[#172330]/90 border-t border-white/6'
@@ -988,7 +1044,7 @@ export default function ReaderPage({ params }: ReaderPageProps) {
           />
         </div>
         <span
-          className="text-[11px] tabular-nums shrink-0 opacity-40"
+          className="text-xs tabular-nums shrink-0 opacity-75"
           style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 500 }}
         >
           {Math.floor(displayPercentage)}%

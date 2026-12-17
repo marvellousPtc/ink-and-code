@@ -1,4 +1,4 @@
-import { visibleBooks } from '@/lib/personal-reading';
+import { visibleChapterBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId, success, ApiError } from '@/lib/api-response';
 
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
     // 验证书籍存在
     const userId = await getCurrentUserId();
     const book = await prisma.book.findUnique({
-      where: { id: bookId, isPrivate: false, AND: visibleBooks(userId) },
+      where: { id: bookId, AND: visibleChapterBooks(userId) },
       select: { id: true, parsedAt: true },
     });
 
@@ -69,7 +69,9 @@ export async function GET(request: Request) {
       orderBy: { chapterIndex: 'asc' },
     });
 
-    return success({ chapters });
+    const response = success({ chapters });
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   } catch (error) {
     console.error('Failed to get chapters:', error);
     return ApiError.internal('获取章节内容失败');

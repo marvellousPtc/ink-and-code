@@ -22,6 +22,7 @@ export interface PaginationResult {
   pageWidth: number;
   pageHeight: number;
   isReady: boolean;
+  error?: string;
 }
 
 /**
@@ -47,7 +48,7 @@ export function useBookPagination(
   containerWidth: number,
   containerHeight: number,
 ): PaginationResult {
-  const [result, setResult] = useState<PaginationResult>({
+  const [result, setResult] = useState<PaginationResult & { layoutKey?: string }>({
     totalPages: 0,
     chapterPageRanges: [],
     blockMaps: [],
@@ -73,10 +74,13 @@ export function useBookPagination(
   const pageContentWidth = Math.max(200, containerWidth);
   const pageContentHeight = Math.max(200, containerHeight);
 
+  const settingsKey = `${styles}_${fontSize}_${lineHeight}_${fontFamilyCss}_${pageContentWidth}_${pageContentHeight}`;
+
   const paginate = useCallback(() => {
     // 没有内容时也要标记为就绪（避免无限加载）
     if (chapters.length === 0) {
       setResult({
+        layoutKey: settingsKey,
         totalPages: 0,
         chapterPageRanges: [],
         blockMaps: [],
@@ -121,50 +125,13 @@ export function useBookPagination(
         const chapter = chapters[i];
         if (!chapter.html) continue; // 跳过未加载的章节
 
-        // 为每个章节设置测量容器
-        // CSS 必须与 EpubReaderView 中 .epub-page-content 的样式完全一致，
-        // 否则测量的列分页与实际渲染不同，导致 blockMap 的 pageInChapter 偏移，
-        // 锚点定位到错误页面。
-        measureEl.innerHTML = `
-          <style>
-            .epub-measure-container * {
-              max-width: 100% !important;
-              box-sizing: border-box !important;
-            }
-            .epub-measure-container img {
-              max-width: 100% !important;
-              height: auto !important;
-              object-fit: contain !important;
-            }
-            .epub-measure-container a {
-              color: inherit !important;
-              text-decoration: underline;
-            }
-            .epub-measure-container h1, .epub-measure-container h2, .epub-measure-container h3 {
-              margin-top: 0.5em;
-              margin-bottom: 0.3em;
-            }
-            .epub-measure-container p {
-              margin: 0.5em 0;
-              text-align: justify !important;
-              text-indent: 2em !important;
-            }
-            .epub-measure-container h1, .epub-measure-container h2, .epub-measure-container h3,
-            .epub-measure-container h4, .epub-measure-container h5, .epub-measure-container h6 {
-              text-indent: 0 !important;
-              text-align: left !important;
-            }
-            .epub-measure-container blockquote {
-              text-indent: 0 !important;
-            }
-            .epub-measure-container {
-              text-align: justify !important;
-            }
-            ${styles}
-          </style>
-          <div class="epub-measure-container" style="
+        // epub-reader.css 与书籍样式同时作用于测量容器和真实书页。
+        const contentEl = document.createElement('div');
+        contentEl.className = 'epub-measure-container';
+        contentEl.style.cssText = `
             width: ${pageContentWidth}px;
             height: ${pageContentHeight}px;
+            --epub-page-height: ${pageContentHeight}px;
             column-width: ${pageContentWidth}px;
             column-gap: 0px;
             column-fill: auto;
@@ -174,11 +141,9 @@ export function useBookPagination(
             font-family: ${fontFamilyCss};
             word-wrap: break-word;
             overflow-wrap: break-word;
-          ">${chapter.html}</div>
         `;
-
-        const contentEl = measureEl.querySelector('.epub-measure-container') as HTMLElement;
-        if (!contentEl) continue;
+        contentEl.innerHTML = chapter.html;
+        measureEl.replaceChildren(contentEl);
 
         // 测量页数：scrollWidth 除以 columnWidth
         const scrollW = contentEl.scrollWidth;
@@ -199,8 +164,8 @@ export function useBookPagination(
 
       // ---- 计算 avgCharsPerPage（用于估算未加载章节） ----
       // 基于已测量的章节动态校准；如果没有已测量的章节，使用估计值
-      const avgCharsPerPage = totalMeasuredPages > 0
-        ? totalMeasuredChars / totalMeasuredPages
+      const avgCharsPerPage = totalMeasuredPages > 0 && totalMeasuredChars > 0
+        ? Math.max(30, totalMeasuredChars / totalMeasuredPages)
         : estimateCharsPerPage(fontSize, lineHeight, pageContentWidth, pageContentHeight);
 
       // ---- 第二轮：构建完整的 chapterPageRanges ----
@@ -236,6 +201,10 @@ export function useBookPagination(
         });
 
         cumulativePages += pageCount;
+        // The flipbook creates one component per page, even outside the reading window.
+        if (!Number.isSafeInteger(cumulativePages) || cumulativePages > 20_000) {
+          throw new RangeError('排版页数过多，请缩小字号或分册导入');
+        }
       }
 
       const measuredCount = measuredRanges.length;
@@ -247,6 +216,7 @@ export function useBookPagination(
       );
 
       setResult({
+        layoutKey: settingsKey,
         totalPages: cumulativePages,
         chapterPageRanges: ranges,
         blockMaps,
@@ -257,6 +227,8 @@ export function useBookPagination(
     } catch (err) {
       console.error('[Pagination] 分页失败:', err);
       setResult({
+        layoutKey: settingsKey,
+        error: err instanceof RangeError ? err.message : '排版失败，请重新加载',
         totalPages: 0,
         chapterPageRanges: [],
         blockMaps: [],
@@ -265,43 +237,17 @@ export function useBookPagination(
         isReady: true,
       });
     }
-  }, [chapters, chaptersMeta, styles, fontSize, lineHeight, fontFamilyCss, pageContentWidth, pageContentHeight]);
+  }, [chapters, chaptersMeta, settingsKey, fontSize, lineHeight, fontFamilyCss, pageContentWidth, pageContentHeight]);
 
-  // 当内容或设置变化时重新分页
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rafRef = useRef(0);
-  const hasInitialized = useRef(false);
-
-  // 设置指纹：仅当排版参数变化时才显示"排版中"遮罩。
-  // 新章节加载（chapters 变化）只做静默重新分页，不闪烁。
-  const settingsKey = `${styles}_${fontSize}_${lineHeight}_${fontFamilyCss}_${pageContentWidth}_${pageContentHeight}`;
-  const prevSettingsKeyRef = useRef('');
-
+  // 设置变动时隐藏过时的测量结果。预取章节时保留当前书页，避免闪屏。
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-
-    const isSettingsChange = prevSettingsKeyRef.current !== '' && prevSettingsKeyRef.current !== settingsKey;
-    prevSettingsKeyRef.current = settingsKey;
-
-    // 仅设置变化时显示遮罩（字号/行距/字体/页面尺寸改变）
-    // 新章节加载导致的重新分页静默进行，不打断阅读体验
-    if (hasInitialized.current && isSettingsChange) {
-      setResult(prev => prev.isReady ? { ...prev, isReady: false } : prev); // eslint-disable-line
-    }
-
-    debounceRef.current = setTimeout(() => {
-      rafRef.current = requestAnimationFrame(() => {
-        hasInitialized.current = true;
-        paginate();
-      });
-    }, 150);
-
+    let frame = 0;
+    const timer = setTimeout(() => { frame = requestAnimationFrame(paginate); }, 150);
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
     };
-  }, [paginate, settingsKey]);
+  }, [paginate]);
 
   // 清理测量容器
   useEffect(() => {
@@ -313,7 +259,7 @@ export function useBookPagination(
     };
   }, []);
 
-  return result;
+  return result.layoutKey === settingsKey ? result : { ...result, isReady: false };
 }
 
 /**

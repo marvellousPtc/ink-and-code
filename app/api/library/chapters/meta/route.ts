@@ -1,4 +1,4 @@
-import { visibleBooks } from '@/lib/personal-reading';
+import { visibleChapterBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUserId, success, ApiError } from '@/lib/api-response';
 
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     // 查询书籍基本信息
     const userId = await getCurrentUserId();
     const book = await prisma.book.findUnique({
-      where: { id: bookId, isPrivate: false, AND: visibleBooks(userId) },
+      where: { id: bookId, AND: visibleChapterBooks(userId) },
       select: {
         id: true,
         totalChapters: true,
@@ -50,12 +50,14 @@ export async function GET(request: Request) {
       orderBy: { chapterIndex: 'asc' },
     });
 
-    return success({
+    const response = success({
       totalChapters: book.totalChapters ?? chapters.length,
       totalCharacters: book.totalCharacters ?? 0,
       styles: book.epubStyles ?? '',
       chapters,
     });
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   } catch (error) {
     console.error('Failed to get chapters meta:', error);
     return ApiError.internal('获取章节元数据失败');

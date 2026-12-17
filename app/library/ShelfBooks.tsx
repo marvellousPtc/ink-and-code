@@ -34,6 +34,8 @@ export function localBook(book: Volume): ShelfBook {
 
 function formatLabel(book: ShelfBook) {
   if (book.format === 'collection') return book.metadata?.sync ? '同步文集' : '固定文集';
+  if (book.format === 'txt' && book.metadata?.sourceFormat === 'epub') return 'EPUB · 纯文本';
+  if (book.format === 'epub') return 'EPUB · 翻页版';
   return String(book.metadata?.sourceFormat || book.format).toUpperCase();
 }
 

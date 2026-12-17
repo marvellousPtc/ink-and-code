@@ -131,7 +131,7 @@ export default function DocumentDialog({
           </strong>
           <p>
             {personal
-              ? '确认后上传到服务器。PDF 保存原文件，文字版 EPUB 和其他格式保存提取的正文。进度和笔记随账号同步。'
+              ? '确认后上传到服务器。PDF 保存原件，EPUB 保存章节、书内插图和支持的排版，其他格式保存正文。阅读进度和笔记随账号同步。'
               : '服务器将单独保存本次版本的正文和引用快照。删除书架原文后，仍需单独删除追踪记录。'}
           </p>
           <a href="/privacy#books" target="_blank" rel="noreferrer" className="underline underline-offset-4">

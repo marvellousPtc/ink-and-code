@@ -30,7 +30,7 @@ export function PrivacyStrip() {
           <div>
             <BookOpen />
             <h3>资料存入私人书架</h3>
-            <p>服务器按账号保存 PDF 原件或提取的文字。其他用户看不到书名和正文，也没有公开分享链接。</p>
+            <p>服务器按账号保存 PDF 原件、EPUB 章节及支持的样式和插图，其他格式只保存正文。其他用户看不到书名和正文，也没有公开分享链接。</p>
           </div>
           <div>
             <Bookmark />

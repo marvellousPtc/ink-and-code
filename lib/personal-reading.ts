@@ -6,19 +6,29 @@ export function visibleBooks(userId?: string | null): Prisma.BookWhereInput {
   return userId ? { userId } : { id: { in: [] } };
 }
 
-// Keep storage addresses on the server, even for the owner of an old import.
+export function visibleChapterBooks(userId?: string | null): Prisma.BookWhereInput {
+  return {
+    AND: visibleBooks(userId),
+    OR: [{ isPrivate: false }, { isPrivate: true, format: 'epub', parsedAt: { not: null } }],
+  };
+}
+
+// The paginated reader fetches the stylesheet once with the chapter metadata.
+// Keep it out of the shelf and detail responses, along with storage addresses.
 export function readerBook<
-  T extends { id: string; originalUrl: string; readableUrl: string | null; cover: string | null },
+  T extends { id: string; originalUrl: string; readableUrl: string | null; cover: string | null; epubStyles?: string | null },
 >(
   book: T,
-): Omit<T, 'cover' | 'originalUrl' | 'readableUrl'> & {
+): Omit<T, 'cover' | 'originalUrl' | 'readableUrl' | 'epubStyles'> & {
   cover: null;
   originalUrl: string;
   readableUrl: string | null;
 } {
   const proxy = '/api/library/file?id=' + encodeURIComponent(book.id);
+  const summary = { ...book };
+  delete summary.epubStyles;
   return {
-    ...book,
+    ...summary,
     cover: null,
     originalUrl: '',
     readableUrl: book.readableUrl

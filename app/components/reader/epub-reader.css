@@ -1443,10 +1443,26 @@
   transform: translateY(0);
 }
 
-/* Keep warm paper optional. Day and night use the workspace palette. */
-.book-container:not(.book-theme-sepia) :is(.page-stack-left,.page-stack-right,.book-spine::after){display:none}
-.book-container:not(.book-theme-sepia) .book-spine{background:#81879422;width:1px}
-.book-container:not(.book-theme-sepia) .book-shadow{box-shadow:0 6px 32px #0e182008;border:1px solid #85889524}
-.book-container:not(.book-theme-sepia) .book-page{background:#fff;color:#17181b}
-.book-container.book-theme-dark .book-page{background:#18191a;color:#e5e6ea}
+/* 和测量容器共用样式。低优先级的默认值允许 EPUB 自己设置段落、标题和缩进。 */
+:where(.epub-page-content, .epub-measure-container) * {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+:where(.epub-page-content, .epub-measure-container) :where(img, svg) {
+  max-width: 100% !important;
+  max-height: var(--epub-page-height) !important;
+  height: auto;
+  object-fit: contain;
+}
+:where(.epub-page-content, .epub-measure-container) :where(a) {
+  text-decoration: underline;
+}
+:where(.epub-page-content, .epub-measure-container) :where(h1, h2, h3) {
+  margin-block: 0.5em 0.3em;
+  font-weight: bold;
+}
+:where(.epub-page-content, .epub-measure-container) :where(h1) { font-size: 1.6em; }
+:where(.epub-page-content, .epub-measure-container) :where(h2) { font-size: 1.4em; }
+:where(.epub-page-content, .epub-measure-container) :where(h3) { font-size: 1.2em; }
+:where(.epub-page-content, .epub-measure-container) :where(p) { margin-block: 0.5em; }
 .reader-slider::-webkit-slider-thumb{background:#efbf4f}

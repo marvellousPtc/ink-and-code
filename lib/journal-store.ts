@@ -136,7 +136,7 @@ export async function getJournal(db: DB, userId: string): Promise<Journal> {
       at: p?.percentage === 100 ? size : Math.min(size, Math.max(0, offset)),
       last: p?.lastReadAt.toISOString() || '',
       added: b.createdAt.toISOString(),
-      native: !b.isPrivate || b.format === 'pdf' || b.format === 'collection',
+      native: !b.isPrivate || b.format === 'pdf' || b.format === 'epub' || b.format === 'collection',
       format: b.format,
     };
   });

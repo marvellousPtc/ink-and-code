@@ -11,7 +11,9 @@ export async function POST(request: Request) {
     if (form.get('owner') !== userId) return ApiError.conflict('登录状态已改变，请刷新页面');
     if (form.get('purpose') !== 'private-reading') return ApiError.badRequest('请确认私人书架的存储说明');
     const payload = await privateImport(form);
-    const book = await prisma.$transaction((tx) => savePrivateImport(tx, userId, payload));
+    const book = await prisma.$transaction((tx) => savePrivateImport(tx, userId, payload), {
+      timeout: 20_000,
+    });
     return success(book);
   } catch (error) {
     return referenceFailure(error);

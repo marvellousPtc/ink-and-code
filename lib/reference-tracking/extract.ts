@@ -19,7 +19,10 @@ export function validateExtractedText(text:string):string {
  if(clean.split('\n').length>15000)throw new ReferenceError('段落过多，请按章节导入');
  return clean;
 }
-function epubText(buffer:Buffer):string {
+// The reader and reference tracker share the same bounded ZIP and spine parser.
+// Only the reader needs artwork and local stylesheets.
+export function readEpub(buffer:Buffer, withLayout=false) {
+ if(buffer.length>MAX_FILE_BYTES)throw new ReferenceError('文件不能超过 8 MB',413);
  const entries=new Map<string,Buffer>();let end=-1;
  for(let i=buffer.length-22;i>=Math.max(0,buffer.length-65557);i--)if(buffer.readUInt32LE(i)===0x06054b50){end=i;break;}
  if(end<0)throw new ReferenceError('无效的 EPUB 文件');
@@ -30,15 +33,18 @@ function epubText(buffer:Buffer):string {
   const method=buffer.readUInt16LE(offset+10),compressed=buffer.readUInt32LE(offset+20),size=buffer.readUInt32LE(offset+24),nameLength=buffer.readUInt16LE(offset+28),extra=buffer.readUInt16LE(offset+30),comment=buffer.readUInt16LE(offset+32),local=buffer.readUInt32LE(offset+42);
   const next=offset+46+nameLength+extra+comment;if(next>buffer.length)throw new ReferenceError('EPUB 文件结构不完整');
   const name=decode(buffer.subarray(offset+46,offset+46+nameLength));
-  if(/\.(xml|opf|xhtml|html|htm)$/i.test(name)){
-   if(size>2*1024*1024||expanded+size>MAX_FILE_BYTES||local+30>buffer.length||buffer.readUInt32LE(local)!==0x04034b50)throw new ReferenceError('EPUB 解压内容超过限制或已损坏');
+  const asset=withLayout && /\.(css|jpe?g|png|gif|webp)$/i.test(name);
+  if(asset||/\.(xml|opf|xhtml|html|htm)$/i.test(name)){
+   const maxEntry=asset?MAX_FILE_BYTES:2*1024*1024;
+   const maxTotal=withLayout?2*MAX_FILE_BYTES:MAX_FILE_BYTES;
+   if(size>maxEntry||expanded+size>maxTotal||local+30>buffer.length||buffer.readUInt32LE(local)!==0x04034b50)throw new ReferenceError('EPUB 解压内容超过限制或已损坏');
    if(buffer.readUInt16LE(offset+8)&1)throw new ReferenceError('不支持加密 EPUB');
    const start=local+30+buffer.readUInt16LE(local+26)+buffer.readUInt16LE(local+28);
    if(start+compressed>buffer.length)throw new ReferenceError('EPUB 文件结构不完整');
    const data=buffer.subarray(start,start+compressed);
-   const raw=method===0?data:method===8?inflateRawSync(data,{maxOutputLength:2*1024*1024}):null;
+   const raw=method===0?data:method===8?inflateRawSync(data,{maxOutputLength:Math.max(1,size)}):null;
    if(!raw||raw.length!==size)throw new ReferenceError('不支持此 EPUB 压缩格式');
-   expanded+=raw.length;if(expanded>MAX_FILE_BYTES)throw new ReferenceError('EPUB 解压内容超过限制');
+   expanded+=raw.length;
    if(entries.has(name))throw new ReferenceError('EPUB 存在重复文件');entries.set(name,raw);
   }
   offset=next;
@@ -48,12 +54,19 @@ function epubText(buffer:Buffer):string {
  const opfPath=attr(get('META-INF/container.xml'),'full-path');if(!opfPath)throw new ReferenceError('EPUB 缺少目录');
  const opf=get(opfPath),manifest=new Map<string,string>();
  for(const tag of opf.match(/<item\b[^>]*>/gi)??[]){const id=attr(tag,'id'),href=attr(tag,'href');if(id&&href)manifest.set(id,href);}
- const sections:string[]=[];
+ const sections:{path:string;html:string}[]=[];
+ let bytes=0;
  for(const tag of opf.match(/<itemref\b[^>]*>/gi)??[]){if(attr(tag,'linear')==='no')continue;const href=manifest.get(attr(tag,'idref')??'');if(!href)throw new ReferenceError('EPUB 阅读顺序不完整');
   const path=posix.normalize(posix.join(posix.dirname(opfPath),decodeURIComponent(href.split('#')[0])));
-  if(path.startsWith('../')||path.startsWith('/'))throw new ReferenceError('EPUB 路径无效');sections.push(htmlToText(get(path)));
+  if(path.startsWith('../')||path.startsWith('/'))throw new ReferenceError('EPUB 路径无效');
+  bytes+=entries.get(path)?.length??0;
+  if(bytes>MAX_FILE_BYTES||sections.length>=2000)throw new ReferenceError('EPUB 正文超过限制');
+  sections.push({path,html:get(path)});
  }
- return sections.join('\n');
+ return {entries,sections};
+}
+function epubText(buffer:Buffer):string {
+ return readEpub(buffer).sections.map(section=>htmlToText(section.html)).join('\n');
 }
 export function extractReferenceText(fileName:string,buffer:Buffer):{text:string;format:string} {
  if(buffer.length>MAX_FILE_BYTES)throw new ReferenceError('文件不能超过 8 MB');

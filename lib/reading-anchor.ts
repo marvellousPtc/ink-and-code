@@ -42,6 +42,27 @@ export interface ChapterBlockMap {
   blocks: BlockPosition[];
 }
 
+// Page counts vary with the viewport and the set of prefetched chapters.
+// Use the same paragraph as resume, scaled to the stored chapter text length.
+export function epubProgress(
+  anchor: ReadingAnchor | null,
+  blocks: BlockPosition[],
+  chapter: { charOffset: number; charLength: number },
+  totalCharacters: number,
+  fallbackOffset: number,
+  lastSpread: boolean,
+): number {
+  if (lastSpread) return 100;
+  if (totalCharacters <= 0) return 0;
+  const block = anchor && blocks[anchor.blockIndex];
+  const last = blocks.at(-1);
+  const length = last ? last.textOffset + last.textLength : 0;
+  const offset = block && length
+    ? chapter.charOffset + chapter.charLength * (block.textOffset + Math.min(anchor.charOffset, block.textLength)) / length
+    : fallbackOffset;
+  return Math.max(0, Math.min(99.99, offset * 100 / totalCharacters));
+}
+
 // ---- 序列化 / 反序列化 ----
 
 /**
@@ -185,12 +206,6 @@ export function buildBlockMap(
     cumulativeTextOffset += text.length;
   }
 
-  // debug: 输出前几个块的位置信息
-  if (blocks.length > 0) {
-    const maxPage = blocks.reduce((m, b) => Math.max(m, b.pageInChapter), 0);
-    console.log(`[buildBlockMap] ch:${chapterIndex} blocks:${blocks.length} pages:${maxPage + 1} colW:${columnWidth} containerLeft:${Math.round(containerRect.left)}`);
-  }
-
   return { chapterIndex, blocks };
 }
 
@@ -295,16 +310,7 @@ export function anchorToPage(
     }
   }
 
-  if (!block) {
-    console.log('[anchorToPage] no block found → fallback to range.startPage:', range.startPage, 'anchor:', anchor);
-    return range.startPage;
-  }
-
-  const result = range.startPage + block.pageInChapter;
-  console.log('[anchorToPage] ch:', anchor.chapterIndex, 'blk:', anchor.blockIndex,
-    '→ range.startPage:', range.startPage, 'pageInChapter:', block.pageInChapter,
-    '= globalPage:', result, 'snippet:', block.snippet);
-  return result;
+  return range.startPage + (block?.pageInChapter ?? 0);
 }
 
 // ---- 内部辅助 ----
