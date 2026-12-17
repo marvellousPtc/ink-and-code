@@ -3,16 +3,29 @@ import { ApiError, success } from '@/lib/api-response';
 import { prisma } from '@/lib/prisma';
 import { getJournal, saveEntry, writeEntry } from '@/lib/journal-store';
 import { draftFromNote } from '@/lib/synthesis-store';
+import { readingError } from '@/lib/reading-error';
 
 export async function GET() {
-  const userId = (await auth())?.user?.id;
-  if (!userId) return ApiError.unauthorized();
-  const result = success({ ...(await getJournal(prisma, userId)), userId });
-  result.headers.set('Cache-Control', 'private, no-store');
-  return result;
+  try {
+    const userId = (await auth())?.user?.id;
+    if (!userId) return ApiError.unauthorized();
+    const result = success({ ...(await getJournal(prisma, userId)), userId });
+    result.headers.set('Cache-Control', 'private, no-store');
+    return result;
+  } catch (error) {
+    return readingError(error, '暂时无法读取个人记录');
+  }
 }
 
 export async function POST(request: Request) {
+  try {
+    return await updateJournal(request);
+  } catch (error) {
+    return readingError(error, '暂时无法更新个人记录');
+  }
+}
+
+async function updateJournal(request: Request) {
   const userId = (await auth())?.user?.id;
   if (!userId) return ApiError.unauthorized();
   if (!request.headers.get('content-type')?.startsWith('application/json'))

@@ -52,14 +52,21 @@ function RecentNotes({ data, book, now }: { data: Daily; book: (id: string) => v
         </div>
       </div>
       <div className={j.rows}>
-        {!notes.length && (
+        {data.error && (
           <p className={j.empty} role="status">
-            {data.error ||
-              (!data.ready
-                ? '正在读取记录…'
-                : kind === 'all'
-                  ? '写下第一条随手记，就能在这里回看。'
-                  : '还没有' + entryLabels[kind])}
+            {data.error}　
+            <button className="underline underline-offset-4" onClick={data.retry}>
+              重新加载
+            </button>
+          </p>
+        )}
+        {!data.error && !notes.length && (
+          <p className={j.empty} role="status">
+            {!data.ready
+              ? '正在读取记录…'
+              : kind === 'all'
+                ? '写下第一条随手记，就能在这里回看。'
+                : '还没有' + entryLabels[kind]}
           </p>
         )}
         {notes.slice(0, limit).map((entry) => {

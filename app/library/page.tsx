@@ -142,6 +142,13 @@ export default function LibraryPage() {
   const matches = linksOpen ? matchedLinks.length : guest ? matchedBooks.length : results.pagination?.total;
   const totalPages = results.pagination?.totalPages ?? 1;
 
+  function retryLoading() {
+    if (journal.error) void journal.retry();
+    if (guest) return;
+    if (results.error) void results.mutate();
+    if (latest.error && (debouncedSearch || sort !== 'recent' || page !== 1)) void latest.mutate();
+  }
+
   function changeQuery(value: string) {
     if (linksOpen) {
       setLinkSearch(value);
@@ -355,11 +362,8 @@ export default function LibraryPage() {
       {error ? (
         <div role="alert" className="inkEmpty">
           {guest || linksOpen ? journal.error : '资料加载失败'}
-          <button
-            className="lineButton"
-            onClick={() => (guest || linksOpen ? location.reload() : results.mutate())}
-          >
-            重试
+          <button className="lineButton" onClick={retryLoading} disabled={!guest && !linksOpen && searching}>
+            {!guest && !linksOpen && searching ? '正在重试…' : '重试'}
           </button>
         </div>
       ) : loading || (searching && !books.length) ? (

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSWRConfig } from 'swr';
+import { readApiResponse } from '@/lib/fetcher';
 import {
   dayKey,
   validateCreation,
@@ -29,9 +30,7 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
       : {}),
   });
   if (r.status === 401) throw new AccountChanged();
-  const result = await r.json();
-  if (!r.ok) throw Error(result.message || '请求失败，请重试');
-  return result.data;
+  return (await readApiResponse<T>(r)).data;
 }
 
 export function useDaily(userId?: string) {
@@ -48,6 +47,9 @@ export function useDaily(userId?: string) {
     try {
       const snapshot = userId ? await request<Journal & { userId: string }>('/api/journal') : guestBook();
       if (version !== current.current) return;
+      if (!Array.isArray(snapshot?.entries) || !Array.isArray(snapshot?.books)) {
+        throw Error('记录读取不完整，请稍后重试');
+      }
       if (userId && (!('userId' in snapshot) || snapshot.userId !== userId)) throw new AccountChanged();
       setError('');
       setJournal(snapshot);
@@ -62,9 +64,18 @@ export function useDaily(userId?: string) {
       throw error;
     }
   }, [userId]);
+  const loadJournal = useCallback(() => {
+    return refresh().catch(() => {
+      setError(userId ? '暂时无法读取个人记录，请稍后重试' : '无法读取浏览器存储，请允许本地存储后重试');
+    });
+  }, [refresh, userId]);
+  function retry() {
+    setError('');
+    return loadJournal();
+  }
   useEffect(() => {
     function load() {
-      refresh().catch((e) => setError(userId ? e.message : '无法读取浏览器存储，请允许本地存储后刷新'));
+      void loadJournal();
       try {
         const n = Number(localStorage.getItem(speedKey));
         if (n >= 90 && n <= 800) setSpeed(n);
@@ -82,7 +93,7 @@ export function useDaily(userId?: string) {
       window.removeEventListener('storage', load);
       document.removeEventListener('visibilitychange', onShow);
     };
-  }, [refresh, speedKey, userId]);
+  }, [loadJournal, speedKey, userId]);
   function local(change: (snapshot: Journal) => void) {
     if (userId) throw Error('此操作只适用于本地体验');
     const snapshot = guestBook();
@@ -167,8 +178,8 @@ export function useDaily(userId?: string) {
     data.set('owner', userId);
     data.set('purpose', 'private-reading');
     const res = await fetch('/api/library/personal', { method: 'POST', body: data });
-    const result = await res.json();
-    if (!res.ok) throw Error(result.message || '未能保存到私人书架');
+    if (res.status === 401) throw new AccountChanged();
+    const result = await readApiResponse<{ id: string }>(res);
     await sync();
     return {
       title,
@@ -261,6 +272,7 @@ export function useDaily(userId?: string) {
     progress,
     pace,
     refresh,
+    retry,
     local,
   };
 }

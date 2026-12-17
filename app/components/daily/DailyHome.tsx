@@ -469,7 +469,10 @@ export default function DailyHome({ userId, date }: { userId?: string; date: str
       <BookShowcase userId={userId} />
       {data.error && (
         <div className={s.alert} role="alert">
-          {data.error}　<button onClick={() => location.reload()}>刷新重试</button>
+          {data.error}　
+          <button className="underline underline-offset-4" onClick={data.retry}>
+            重新加载
+          </button>
         </div>
       )}
       <section id="today" className={s.today}>

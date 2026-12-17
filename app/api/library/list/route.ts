@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { readerBook, visibleBooks } from '@/lib/personal-reading';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUserId, success, ApiError } from '@/lib/api-response';
+import { getCurrentUserId, success } from '@/lib/api-response';
+import { readingError } from '@/lib/reading-error';
 
 /**
  * GET /api/library/list
@@ -88,7 +89,6 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
-    console.error('Failed to list books:', error);
-    return ApiError.internal('获取书籍列表失败');
+    return readingError(error, '暂时无法读取书架资料');
   }
 }
